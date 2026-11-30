@@ -12,7 +12,7 @@ To put a bowl away, a robot has to grasp the rim, lower the bowl into the drawer
 
 Each loop shows a complete run at 2× speed. The two frames beside it show one waypoint from that run, before and after execution. In the before frame, orange marks intermediate targets and green marks the final target. All three runs passed LIBERO’s official evaluation.
 
-| Successful run | Before the waypoint | After the waypoint |
+| Successful run | Sparse pose waypoints | Waypoint execution |
 | :--- | :--- | :--- |
 | <img src="docs/media/drawer.gif" width="390" alt="The robot puts a bowl away and closes the drawer"><br> **Put the bowl away** · LIBERO-PRO Long | <img src="docs/media/drawer-before.jpg" width="220" alt="The gripper holds the bowl over the drawer opening"><br> `wp_0002` · Carry the bowl over the opening | <img src="docs/media/drawer-after.jpg" width="220" alt="The bowl rests inside the drawer"><br> Release the bowl onto the drawer floor |
 | <img src="docs/media/stove.gif" width="390" alt="The robot turns on the stove"><br> **Turn on the stove** · LIBERO-PRO Goal | <img src="docs/media/stove-before.jpg" width="220" alt="The gripper approaches the raised grip on the knob"><br> `wp_0001` · Align the jaws with the knob | <img src="docs/media/stove-after.jpg" width="220" alt="The burner lights after the knob turns"><br> Turn the knob until the burner lights |
