@@ -1,10 +1,8 @@
 <h1 align="center">Reason Where It Matters: Heterogeneous Reasoning for Efficient Robotic Manipulation</h1>
 
-<p align="center"><a href="README.md" lang="en"><kbd>English</kbd></a> · <strong>简体中文</strong></p>
+![论文框架总图。以转动炉灶旋钮为例，展示物体感知、关键位姿规划、Jev 闭环执行和技能积累。](src/jev_robot/static/project-media/framework.jpg)
 
-![论文框架总图。以转动炉灶旋钮为例，展示物体感知、关键位姿规划、Jev 闭环执行和技能积累。](docs/media/framework.jpg)
-
-<p align="center"><img src="docs/media/sparse-poses-zh.svg" width="520" alt="VLM 只需生成稀疏位姿，机器人即可完成任务。"></p>
+<p align="center"><img src="src/jev_robot/static/project-media/sparse-poses-zh.svg" width="520" alt="VLM 只需生成稀疏位姿，机器人即可完成任务。"></p>
 
 JevRobot 的 VLM 直接输出**稀疏过程点和目标位姿**。**Jev** 根据反馈决定并执行每一步动作。
 
@@ -16,13 +14,13 @@ JevRobot 的 VLM 直接输出**稀疏过程点和目标位姿**。**Jev** 根据
 
 | 成功录像 | 稀疏位姿航点 | 航点执行 |
 | :--- | :--- | :--- |
-| <img src="docs/media/drawer.gif" width="390" alt="收碗并关上抽屉的完整操作"><br> **收碗关抽屉** · LIBERO-PRO Long<br> `libero_pro_10_swap/3` | <img src="docs/media/drawer-before.jpg" width="220" alt="WP 0002 执行前，夹爪持碗对准抽屉开口"><br> `wp_0002` · 从开口移入 | <img src="docs/media/drawer-after.jpg" width="220" alt="WP 0002 执行后，碗已放入抽屉"><br> 松爪，把碗留在抽屉里 |
-| <img src="docs/media/stove.gif" width="390" alt="夹住并转动炉灶旋钮的完整操作"><br> **转动炉灶旋钮** · LIBERO-PRO Goal<br> `libero_pro_goal_swap/7` | <img src="docs/media/stove-before.jpg" width="220" alt="WP 0001 执行前，夹爪接近旋钮"><br> `wp_0001` · 对准凸起的旋钮 | <img src="docs/media/stove-after.jpg" width="220" alt="WP 0001 执行后，炉灶点亮"><br> 转动旋钮，炉面点亮 |
-| <img src="docs/media/book.gif" width="390" alt="抓书并插入收纳架后槽的完整操作"><br> **把书插入后槽** · LIBERO-Long<br> `libero_10/5` | <img src="docs/media/book-before.jpg" width="220" alt="WP 0006 执行前，书对准后槽"><br> `wp_0006` · 对准后槽 | <img src="docs/media/book-after.jpg" width="220" alt="WP 0006 执行后，书已插入后槽"><br> 保持书身直立，向下插入 |
+| <img src="src/jev_robot/static/project-media/drawer.gif" width="390" alt="收碗并关上抽屉的完整操作"><br> **收碗关抽屉** · LIBERO-PRO Long<br> `libero_pro_10_swap/3` | <img src="src/jev_robot/static/project-media/drawer-before.jpg" width="220" alt="WP 0002 执行前，夹爪持碗对准抽屉开口"><br> `wp_0002` · 从开口移入 | <img src="src/jev_robot/static/project-media/drawer-after.jpg" width="220" alt="WP 0002 执行后，碗已放入抽屉"><br> 松爪，把碗留在抽屉里 |
+| <img src="src/jev_robot/static/project-media/stove.gif" width="390" alt="夹住并转动炉灶旋钮的完整操作"><br> **转动炉灶旋钮** · LIBERO-PRO Goal<br> `libero_pro_goal_swap/7` | <img src="src/jev_robot/static/project-media/stove-before.jpg" width="220" alt="WP 0001 执行前，夹爪接近旋钮"><br> `wp_0001` · 对准凸起的旋钮 | <img src="src/jev_robot/static/project-media/stove-after.jpg" width="220" alt="WP 0001 执行后，炉灶点亮"><br> 转动旋钮，炉面点亮 |
+| <img src="src/jev_robot/static/project-media/book.gif" width="390" alt="抓书并插入收纳架后槽的完整操作"><br> **把书插入后槽** · LIBERO-Long<br> `libero_10/5` | <img src="src/jev_robot/static/project-media/book-before.jpg" width="220" alt="WP 0006 执行前，书对准后槽"><br> `wp_0006` · 对准后槽 | <img src="src/jev_robot/static/project-media/book-after.jpg" width="220" alt="WP 0006 执行后，书已插入后槽"><br> 保持书身直立，向下插入 |
 
 ## 为什么分层
 
-![图 1：机器人操作中的决策方式。](docs/media/fig1.png)
+![图 1：机器人操作中的决策方式。](src/jev_robot/static/project-media/fig1.png)
 
 | 路线 | 任务变化时的难点 |
 | :--- | :--- |

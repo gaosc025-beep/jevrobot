@@ -32,4 +32,4 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "cap_policy" = ["assets/*.json"]
-"jev_robot" = ["static/*", "static/showcase/*.json", "static/showcase/*/*.jpg", "static/showcase/*/*.mp4", "skills/*.md", "licenses/*.txt"]
+"jev_robot" = ["static/*", "static/project-media/*", "static/showcase/*.json", "static/showcase/*/*.jpg", "static/showcase/*/*.mp4", "skills/*.md", "licenses/*.txt"]
