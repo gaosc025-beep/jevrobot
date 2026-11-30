@@ -4,7 +4,7 @@
 
 ![Framework overview. A stove-knob task illustrates object perception, waypoint planning, closed-loop control with Jev, and skill accumulation.](docs/media/framework.jpg)
 
-In JevRobot, a vision-language model directly outputs **sparse intermediate waypoints and a target pose**. **Jev** selects and executes individual robot actions in a closed loop.
+In JevRobot, the VLM directly outputs **sparse intermediate waypoints and a target pose**. **Jev** selects and executes individual robot actions in a closed loop.
 
 **JevRobot achieves 92% success on LIBERO-PRO without task-specific training.** On LIBERO-Long, pairing the same planner with Jev raises success from 38% to 100% and cuts average inference cost from USD 1.87 to USD 0.65 per task.
 
@@ -19,6 +19,8 @@ Each loop shows a complete run at 2× speed. The two frames beside it show one w
 | <img src="docs/media/book.gif" width="390" alt="The robot inserts a book into the rear slot of a caddy"><br> **Shelve the book** · LIBERO-Long | <img src="docs/media/book-before.jpg" width="220" alt="The gripper holds the book above the rear slot"><br> `wp_0006` · Center the book over the rear slot | <img src="docs/media/book-after.jpg" width="220" alt="The upright book has entered the slot"><br> Lower the book upright into the slot |
 
 ## Why split planning from control?
+
+<p align="center"><strong><em>The VLM only needs to output sparse target poses for Jev to execute the task.</em></strong></p>
 
 ![Fig. 1. Decision-making approaches for robotic manipulation.](docs/media/fig1.png)
 
