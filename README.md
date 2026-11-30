@@ -4,7 +4,7 @@
 
 ![Framework overview. A stove-knob task illustrates object perception, waypoint planning, closed-loop control with Jev, and skill accumulation.](docs/media/framework.jpg)
 
-To put a bowl away, a robot has to grasp the rim, lower the bowl into the drawer, and push the drawer shut. JevRobot uses a vision-language model to plan **waypoints** for these steps. **Jev**, a lightweight decision model, uses RGB-D and gripper feedback to choose each movement. If the bowl stays on the table when the gripper lifts, the robot checks the scene again or revises its grasp.
+In JevRobot, a vision-language model directly outputs **sparse intermediate waypoints and a target pose**. **Jev** selects and executes individual robot actions in a closed loop.
 
 **JevRobot achieves 92% success on LIBERO-PRO without task-specific training.** On LIBERO-Long, pairing the same planner with Jev raises success from 38% to 100% and cuts average inference cost from USD 1.87 to USD 0.65 per task.
 
