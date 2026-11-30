@@ -20,7 +20,7 @@ JevRobot 的 VLM 直接输出**稀疏过程点和目标位姿**。**Jev** 根据
 
 ## 为什么分层
 
-<p align="center"><strong><em>VLM 只需输出稀疏的目标位姿，Jev 就能执行任务。</em></strong></p>
+<p align="center"><img src="docs/media/sparse-poses-zh.svg" width="520" alt="VLM 只需给出稀疏的目标位姿，Jev 即可执行任务。"></p>
 
 ![图 1：机器人操作中的决策方式。](docs/media/fig1.png)
 

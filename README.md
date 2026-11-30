@@ -20,7 +20,7 @@ Each loop shows a complete run at 2× speed. The two frames beside it show one w
 
 ## Why split planning from control?
 
-<p align="center"><strong><em>The VLM only needs to output sparse target poses for Jev to execute the task.</em></strong></p>
+<p align="center"><img src="docs/media/sparse-poses.svg" width="520" alt="The VLM supplies only sparse target poses. Jev executes the task."></p>
 
 ![Fig. 1. Decision-making approaches for robotic manipulation.](docs/media/fig1.png)
 

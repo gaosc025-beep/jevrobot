@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 104" width="520" height="104" role="img" aria-labelledby="title">
+  <title id="title">The VLM supplies only sparse target poses. Jev executes the task.</title>
+  <style>
+    text { fill: #293733; }
+    .focus { fill: #19684e; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #e3eae6; }
+      .focus { fill: #81d8b5; }
+    }
+  </style>
+  <g text-anchor="middle" font-family="'STIX Two Text', Georgia, 'Liberation Serif', serif">
+    <text x="260" y="40" font-size="28">The VLM supplies only <tspan class="focus" font-style="italic" font-weight="bold">sparse target poses.</tspan></text>
+    <text x="260" y="77" font-size="28">Jev executes the task.</text>
+  </g>
+</svg>
