@@ -1,5 +1,7 @@
 <h1 align="center">Reason Where It Matters: Heterogeneous Reasoning for Efficient Robotic Manipulation</h1>
 
+<p align="center"><a href="README.md" lang="en"><kbd>English</kbd></a> · <strong>简体中文</strong></p>
+
 ![论文框架总图。以转动炉灶旋钮为例，展示物体感知、关键位姿规划、Jev 闭环执行和技能积累。](src/jev_robot/static/project-media/framework.jpg)
 
 <p align="center"><img src="src/jev_robot/static/project-media/sparse-poses-zh.svg" width="520" alt="VLM 只需生成稀疏位姿，机器人即可完成任务。"></p>
