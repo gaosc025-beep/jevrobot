@@ -189,7 +189,7 @@ function renderWaypointObservations(detail, containerId, observations, imageRoot
       const original = document.createElement("a");
       const file = encodeURIComponent(observation.image_filename);
       image.src = imageRoot + file;
-      image.alt = `${observation.waypoint_id} ${phase}图像及 waypoint 目标标注`;
+      image.alt = `${observation.waypoint_id} ${phase}相机画面`;
       image.loading = current ? "eager" : "lazy";
       image.width = width;
       image.height = height;
@@ -202,7 +202,7 @@ function renderWaypointObservations(detail, containerId, observations, imageRoot
       original.setAttribute("aria-label", `${observation.waypoint_id} ${phase}原始图像`);
       caption.append(document.createElement("br"), original);
 
-      const markers = observation.markers || [];
+      const markers = observation.capture_phase === "after" ? [] : observation.markers || [];
       for (const [index, marker] of markers.entries()) {
         const point = marker.pixel;
         if (!Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)

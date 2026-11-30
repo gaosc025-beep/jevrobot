@@ -107,7 +107,11 @@ def archive_observation(
         if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[2] != 3 or not rgb.size:
             raise ValueError("Waypoint display requires a nonempty uint8 RGB image")
         height, width = rgb.shape[:2]
-        rendered, mask_count, skipped_masks = _render_mask_overlays(rgb, mask_overlays)
+        if capture_phase == "after":
+            rendered, mask_count, skipped_masks = rgb, 0, 0
+            markers = ()
+        else:
+            rendered, mask_count, skipped_masks = _render_mask_overlays(rgb, mask_overlays)
         filename = prefix + ".jpg"
         temporary = directory / (filename + ".tmp")
         Image.fromarray(rendered).save(temporary, format="JPEG", quality=DISPLAY_JPEG_QUALITY, subsampling=0)
