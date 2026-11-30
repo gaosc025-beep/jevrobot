@@ -1,0 +1,23 @@
+[connection]
+source = "direct"
+gpt_source = "openai"
+wire_api = "responses"
+api_key_env = "CAP_AGENT_API_KEY"
+api_key_file = "apikey.txt"
+model = "gpt-5"
+trust_env = true
+web_search = "off"
+
+[connection.openai]
+base_url = "https://api.openai.com/v1"
+wire_api = "responses"
+api_key_env = "OPENAI_API_KEY"
+api_key_file = "openai-apikey.txt"
+
+[models]
+catalog_file = "models.json"
+
+[planner]
+enabled = true
+supports_images = true
+reasoning_effort = "medium"

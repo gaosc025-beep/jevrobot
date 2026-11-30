@@ -1,0 +1,985 @@
+[
+  {
+    "slug": "drawer",
+    "title": "收碗关抽屉",
+    "description": "从碗沿提起，放入底层抽屉，再推紧抽屉。",
+    "run": "run-20261128-225055-6cba60fe",
+    "task": "libero_pro_10_swap/3",
+    "suite": "LIBERO-PRO Long",
+    "instruction": "put the black bowl in the bottom drawer of the cabinet and close it",
+    "score": "libero/bddl_goal",
+    "success": true,
+    "seed": 1,
+    "initial": 1,
+    "seconds": 20.8,
+    "featured": "wp_0002",
+    "waypoints": [
+      {
+        "id": "wp_0001",
+        "start": 0,
+        "status": "completed",
+        "observations": [
+          {
+            "waypoint_id": "wp_0001",
+            "reference_version": 0,
+            "capture_phase": "before",
+            "frame_id": "2",
+            "instruction": "Pinch the accessible bowl rim and lift vertically. Check bowl following and the held profile before committing to the drawer entry.",
+            "image_filename": "wp_0001-v0000-before-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  660.1814131260757,
+                  392.3291478297521
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  649.4092025696547,
+                  511.8627450727248
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  654.9874912876913,
+                  449.9633871429497
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          },
+          {
+            "waypoint_id": "wp_0001",
+            "reference_version": 0,
+            "capture_phase": "after",
+            "frame_id": "156",
+            "instruction": "Pinch the accessible bowl rim and lift vertically. Check bowl following and the held profile before committing to the drawer entry.",
+            "image_filename": "wp_0001-v0000-after-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  660.1814131260757,
+                  392.3291478297521
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  648.9369305204802,
+                  511.69707759433174
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  654.4674845551652,
+                  449.68052059515793
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wp_0002",
+        "start": 5.75,
+        "status": "completed",
+        "observations": [
+          {
+            "waypoint_id": "wp_0002",
+            "reference_version": 0,
+            "capture_phase": "before",
+            "frame_id": "157",
+            "instruction": "Carry the bowl through the exposed top opening and release it over the drawer floor. Verify the landing before attempting drawer closure.",
+            "image_filename": "wp_0002-v0000-before-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  658.0263318680554,
+                  410.9042300528606
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  396.4202210920029,
+                  499.07766832659075
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  653.5667071052954,
+                  460.5528460918038
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          },
+          {
+            "waypoint_id": "wp_0002",
+            "reference_version": 0,
+            "capture_phase": "after",
+            "frame_id": "277",
+            "instruction": "Carry the bowl through the exposed top opening and release it over the drawer floor. Verify the landing before attempting drawer closure.",
+            "image_filename": "wp_0002-v0000-after-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  658.0263318680554,
+                  410.9042300528606
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  396.4202210920029,
+                  499.07766832659075
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  653.5667071052954,
+                  460.5528460918038
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wp_0003",
+        "start": 10.2,
+        "status": "invalidated",
+        "observations": [
+          {
+            "waypoint_id": "wp_0003",
+            "reference_version": 0,
+            "capture_phase": "before",
+            "frame_id": "278",
+            "instruction": "Keep the gripper open and verify placement before closing the drawer.",
+            "image_filename": "wp_0003-v0000-before-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  397.30559737105193,
+                  504.600953617478
+                ],
+                "label": "目标 1",
+                "role": "final"
+              }
+            ]
+          },
+          {
+            "waypoint_id": "wp_0003",
+            "reference_version": 0,
+            "capture_phase": "after",
+            "frame_id": "352",
+            "instruction": "Keep the gripper open and verify placement before closing the drawer.",
+            "image_filename": "wp_0003-v0000-after-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  397.30559737105193,
+                  504.600953617478
+                ],
+                "label": "目标 1",
+                "role": "final"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wp_0004",
+        "start": 12.0,
+        "status": "completed",
+        "observations": [
+          {
+            "waypoint_id": "wp_0004",
+            "reference_version": 0,
+            "capture_phase": "before",
+            "frame_id": "353",
+            "instruction": "Withdraw vertically with the jaws open to expose the bowl and drawer for a fresh placement check before closure.",
+            "image_filename": "wp_0004-v0000-before-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  393.7666640784791,
+                  456.95088799990174
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  388.9119441252634,
+                  391.584905614752
+                ],
+                "label": "目标 2",
+                "role": "final"
+              }
+            ]
+          },
+          {
+            "waypoint_id": "wp_0004",
+            "reference_version": 0,
+            "capture_phase": "after",
+            "frame_id": "397",
+            "instruction": "Withdraw vertically with the jaws open to expose the bowl and drawer for a fresh placement check before closure.",
+            "image_filename": "wp_0004-v0000-after-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  393.7666640784791,
+                  456.95088799990174
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  388.9119441252634,
+                  391.584905614752
+                ],
+                "label": "目标 2",
+                "role": "final"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wp_0005",
+        "start": 13.5,
+        "status": "superseded_by_task_completion",
+        "observations": [
+          {
+            "waypoint_id": "wp_0005",
+            "reference_version": 0,
+            "capture_phase": "before",
+            "frame_id": "398",
+            "instruction": "Close the bottom drawer using the measured exterior handle-push route.",
+            "image_filename": "wp_0005-v0000-before-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  488.4199986846719,
+                  390.5815056124998
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  490.67707811371537,
+                  552.0940059615847
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  274.272355268961,
+                  551.8331838664014
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          },
+          {
+            "waypoint_id": "wp_0005",
+            "reference_version": 0,
+            "capture_phase": "after",
+            "frame_id": "578",
+            "instruction": "Close the bottom drawer using the measured exterior handle-push route.",
+            "image_filename": "wp_0005-v0000-after-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  488.4199986846719,
+                  390.5815056124998
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  488.7579163634587,
+                  552.2495820901115
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  274.2572929163959,
+                  551.7385579309639
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "stove",
+    "title": "转动炉灶旋钮",
+    "description": "夹住凸起的旋钮，逆时针转动，观察炉面是否点亮。",
+    "run": "run-20261128-175400-bcd04931",
+    "task": "libero_pro_goal_swap/7",
+    "suite": "LIBERO-PRO Goal",
+    "instruction": "Turn on the stove",
+    "score": "libero/bddl_goal",
+    "success": true,
+    "seed": 0,
+    "initial": 0,
+    "seconds": 8.5,
+    "featured": "wp_0001",
+    "waypoints": [
+      {
+        "id": "wp_0001",
+        "start": 0,
+        "status": "superseded_by_task_completion",
+        "observations": [
+          {
+            "waypoint_id": "wp_0001",
+            "reference_version": 0,
+            "capture_phase": "before",
+            "frame_id": "2",
+            "instruction": "Approach from above, pinch the raised grip, and turn counterclockwise. Assess the knob and burner after the turn; wrist arrival alone does not establish that the stove is on.",
+            "image_filename": "wp_0001-v0000-before-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  688.2556826857841,
+                  352.6976241686726
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  511.500186168616,
+                  485.94213973290846
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  662.4833883905142,
+                  599.0350854495566
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          },
+          {
+            "waypoint_id": "wp_0001",
+            "reference_version": 0,
+            "capture_phase": "after",
+            "frame_id": "200",
+            "instruction": "Approach from above, pinch the raised grip, and turn counterclockwise. Assess the knob and burner after the turn; wrist arrival alone does not establish that the stove is on.",
+            "image_filename": "wp_0001-v0000-after-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  688.2556826857841,
+                  352.6976241686726
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  511.500186168616,
+                  485.94213973290846
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  662.506869852497,
+                  598.8106442855023
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "book",
+    "title": "把书插入后槽",
+    "description": "夹住直立的书，调整书脊方向，对准收纳架后槽下放。",
+    "run": "run-20261126-135412-8f7d7deb",
+    "task": "libero_10/5",
+    "suite": "LIBERO-Long",
+    "instruction": "pick up the book and place it in the back compartment of the caddy",
+    "score": "libero/bddl_goal",
+    "success": true,
+    "seed": 7,
+    "initial": 0,
+    "seconds": 19.75,
+    "featured": "wp_0006",
+    "waypoints": [
+      {
+        "id": "wp_0001",
+        "start": 0,
+        "status": "invalidated",
+        "observations": [
+          {
+            "waypoint_id": "wp_0001",
+            "reference_version": 0,
+            "capture_phase": "before",
+            "frame_id": "2",
+            "instruction": "Grasp the upright book across its upper covers and lift straight up. Check that the book followed before choosing the insertion alignment.",
+            "image_filename": "wp_0001-v0000-before-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  777.9226315593182,
+                  385.86400692240045
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  746.3086344766295,
+                  582.4027929419018
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  782.9935910513107,
+                  354.3387233619755
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          },
+          {
+            "waypoint_id": "wp_0001",
+            "reference_version": 0,
+            "capture_phase": "after",
+            "frame_id": "78",
+            "instruction": "Grasp the upright book across its upper covers and lift straight up. Check that the book followed before choosing the insertion alignment.",
+            "image_filename": "wp_0001-v0000-after-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  777.9226315593182,
+                  385.86400692240045
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  746.3086344766295,
+                  582.4027929419018
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  782.9935910513107,
+                  354.3387233619755
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wp_0002",
+        "start": 3.15,
+        "status": "completed",
+        "observations": [
+          {
+            "waypoint_id": "wp_0002",
+            "reference_version": 0,
+            "capture_phase": "before",
+            "frame_id": "79",
+            "instruction": "Level the wrist above the book, descend with the jaws open, close across the covers, and lift vertically.",
+            "image_filename": "wp_0002-v0000-before-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  777.8397199703168,
+                  386.37945402030107
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  746.3086344766295,
+                  582.4027929419018
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  782.9935910513107,
+                  354.3387233619755
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          },
+          {
+            "waypoint_id": "wp_0002",
+            "reference_version": 0,
+            "capture_phase": "after",
+            "frame_id": "219",
+            "instruction": "Level the wrist above the book, descend with the jaws open, close across the covers, and lift vertically.",
+            "image_filename": "wp_0002-v0000-after-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  777.8397199703168,
+                  386.37945402030107
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  746.080342587748,
+                  582.0200841224408
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  782.678686598981,
+                  353.91362058598804
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wp_0003",
+        "start": 8.75,
+        "status": "invalidated",
+        "observations": [
+          {
+            "waypoint_id": "wp_0003",
+            "reference_version": 0,
+            "capture_phase": "before",
+            "frame_id": "220",
+            "instruction": "Align the upright book with the rear slot, center it over the opening, lower it for release, and withdraw vertically.",
+            "image_filename": "wp_0003-v0000-before-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  789.0470098230007,
+                  314.1994884988397
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  335.46429591761375,
+                  167.56423985431763
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  351.86375877991037,
+                  342.20158086751366
+                ],
+                "label": "目标 3",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  334.2897903202906,
+                  155.05696835134643
+                ],
+                "label": "目标 4",
+                "role": "final"
+              }
+            ]
+          },
+          {
+            "waypoint_id": "wp_0003",
+            "reference_version": 0,
+            "capture_phase": "after",
+            "frame_id": "382",
+            "instruction": "Align the upright book with the rear slot, center it over the opening, lower it for release, and withdraw vertically.",
+            "image_filename": "wp_0003-v0000-after-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  789.0470098230007,
+                  314.1994884988397
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  335.4865426257543,
+                  167.80114431811538
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  351.98423154483737,
+                  342.24850381482594
+                ],
+                "label": "目标 3",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  334.2897903202906,
+                  155.05696835134643
+                ],
+                "label": "目标 4",
+                "role": "final"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wp_0004",
+        "start": 15.95,
+        "status": "completed",
+        "observations": [
+          {
+            "waypoint_id": "wp_0004",
+            "reference_version": 0,
+            "capture_phase": "before",
+            "frame_id": "385",
+            "instruction": "Keep the jaws closed and lift vertically over the rear compartment to check whether the book follows before attempting another descent.",
+            "image_filename": "wp_0004-v0000-before-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  335.6206078744081,
+                  167.86602196687204
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  329.56736119813786,
+                  103.35122434966061
+                ],
+                "label": "目标 2",
+                "role": "final"
+              }
+            ]
+          },
+          {
+            "waypoint_id": "wp_0004",
+            "reference_version": 0,
+            "capture_phase": "after",
+            "frame_id": "407",
+            "instruction": "Keep the jaws closed and lift vertically over the rear compartment to check whether the book follows before attempting another descent.",
+            "image_filename": "wp_0004-v0000-after-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  335.6206078744081,
+                  167.86602196687204
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  329.56736119813786,
+                  103.35122434966061
+                ],
+                "label": "目标 2",
+                "role": "final"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wp_0005",
+        "start": 16.7,
+        "status": "completed",
+        "observations": [
+          {
+            "waypoint_id": "wp_0005",
+            "reference_version": 0,
+            "capture_phase": "before",
+            "frame_id": "408",
+            "instruction": "Shift forward above the rim to expose more of the rear opening and compare the book's lateral motion with the TCP before choosing a descent.",
+            "image_filename": "wp_0005-v0000-before-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  329.71226538411406,
+                  105.73734593013197
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  322.4942430304732,
+                  129.2319159502886
+                ],
+                "label": "目标 2",
+                "role": "final"
+              }
+            ]
+          },
+          {
+            "waypoint_id": "wp_0005",
+            "reference_version": 0,
+            "capture_phase": "after",
+            "frame_id": "429",
+            "instruction": "Shift forward above the rim to expose more of the rear opening and compare the book's lateral motion with the TCP before choosing a descent.",
+            "image_filename": "wp_0005-v0000-after-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  329.71226538411406,
+                  105.73734593013197
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  322.4942430304732,
+                  129.2319159502886
+                ],
+                "label": "目标 2",
+                "role": "final"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wp_0006",
+        "start": 17.4,
+        "status": "superseded_by_task_completion",
+        "observations": [
+          {
+            "waypoint_id": "wp_0006",
+            "reference_version": 0,
+            "capture_phase": "before",
+            "frame_id": "430",
+            "instruction": "Keep the wrist fixed. Center the held book over the rear opening at carry height, lower it into the opening, open the jaws, and withdraw vertically.",
+            "image_filename": "wp_0006-v0000-before-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  329.58492468866524,
+                  106.22045339033978
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  351.31202689970837,
+                  337.44051208290404
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  334.2033649744438,
+                  155.3699452817638
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          },
+          {
+            "waypoint_id": "wp_0006",
+            "reference_version": 0,
+            "capture_phase": "after",
+            "frame_id": "489",
+            "instruction": "Keep the wrist fixed. Center the held book over the rear opening at carry height, lower it into the opening, open the jaws, and withdraw vertically.",
+            "image_filename": "wp_0006-v0000-after-observation.jpg",
+            "image_size": [
+              1024,
+              1024
+            ],
+            "markers": [
+              {
+                "pixel": [
+                  329.58492468866524,
+                  106.22045339033978
+                ],
+                "label": "目标 1",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  351.2445301251906,
+                  338.1983648903301
+                ],
+                "label": "目标 2",
+                "role": "intermediate"
+              },
+              {
+                "pixel": [
+                  334.2033649744438,
+                  155.3699452817638
+                ],
+                "label": "目标 3",
+                "role": "final"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

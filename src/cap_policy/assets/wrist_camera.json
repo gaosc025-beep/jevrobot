@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "sensor_name": "robot0_eye_in_hand",
+  "width": 512,
+  "height": 512,
+  "intrinsics": [
+    [
+      333.6256954473487,
+      0,
+      256
+    ],
+    [
+      0,
+      333.6256954473487,
+      256
+    ],
+    [
+      0,
+      0,
+      1
+    ]
+  ],
+  "eef_to_camera": [
+    [
+      -1.0,
+      0.0,
+      0.0,
+      1.110223024625157e-17
+    ],
+    [
+      4.440892098500627e-16,
+      -1.0,
+      0.0,
+      0.05000000000000002
+    ],
+    [
+      0.0,
+      0.0,
+      0.9999999999999996,
+      -0.097
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "source": "robosuite 1.5.2 panda robot.xml eye_in_hand; panda_kinematics.json controlled eef; optical x right, y down, z forward"
+}

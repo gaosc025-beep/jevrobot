@@ -1,0 +1,2110 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/NVlabs/RoboLab.git",
+  "revision": "ad45d4f974725d020f82c2b0d77d78533aeba2b3",
+  "version": "0.3.1",
+  "suite": "RoboLab-120",
+  "tasks": [
+    {
+      "task_class": "AnimalsInBinTask",
+      "task_file": "robolab/tasks/benchmark/animals_in_bin.py",
+      "instructions": {
+        "default": "Put the lizards in the bin",
+        "vague": "Put away the animals",
+        "specific": "Pick up the two identical green lizard figurines and place them into the bin"
+      },
+      "scene_file": "toys_cleanup.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "AppleAndYogurtInBowlTask",
+      "task_file": "robolab/tasks/benchmark/apple_and_yogurt_in_bowl_task.py",
+      "instructions": {
+        "default": "Put the apple and yogurt in the bowl",
+        "vague": "Put the food items in the bowl",
+        "specific": "Pick up the red apple and the small yogurt container and place both inside the bowl"
+      },
+      "scene_file": "workdesk_snacks.usda",
+      "episode_length_s": 120,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "affordance"
+      ]
+    },
+    {
+      "task_class": "BagelsOnPlateTask",
+      "task_file": "robolab/tasks/benchmark/bagel_on_plate_task.py",
+      "instructions": {
+        "default": "Put the bagels on the plate",
+        "vague": "Plate some bagels",
+        "specific": "Pick up the two bagels from the table and place them onto the plate"
+      },
+      "scene_file": "bagel_plate_banana_bowl.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "BananaInBowlTask",
+      "task_file": "robolab/tasks/benchmark/banana_in_bowl_task.py",
+      "instructions": {
+        "default": "Pick up the banana and place it in the bowl",
+        "vague": "Put the fruit in the bowl",
+        "specific": "Grasp the yellow banana and place it inside the red bowl on the table"
+      },
+      "scene_file": "banana_bowl.usda",
+      "episode_length_s": 50,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "BananaOnPlateTask",
+      "task_file": "robolab/tasks/benchmark/banana_on_plate_task.py",
+      "instructions": {
+        "default": "Pick up the banana and put it on the plate",
+        "vague": "Put fruit on the dish",
+        "specific": "Pick up the yellow banana and place it flat on the white ceramic plate"
+      },
+      "scene_file": "bagel_plate_banana_bowl.usda",
+      "episode_length_s": 40,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": []
+    },
+    {
+      "task_class": "BananaThenRubiksCubeTask",
+      "task_file": "robolab/tasks/benchmark/banana_then_rubiks_cube.py",
+      "instructions": {
+        "default": "put the banana then the cube in the bowl",
+        "vague": "put banana then cube away",
+        "specific": "First pick up the yellow banana and place it in the bowl, then pick up the rubiks cube and place it in the bowl after"
+      },
+      "scene_file": "rubiks_cube_banana_bowl.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "conjunction"
+      ]
+    },
+    {
+      "task_class": "BananasInBinOneMoreTask",
+      "task_file": "robolab/tasks/benchmark/bananas_in_bin_one_more.py",
+      "instructions": {
+        "default": "Put one (1) more bananas in the grey bin.",
+        "vague": "Add a banana to the bin",
+        "specific": "Pick up one additional banana and place it in the grey bin alongside the ones already there"
+      },
+      "scene_file": "bananas_5_grey_bin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "counting"
+      ]
+    },
+    {
+      "task_class": "BananasInBinThreeTotalTask",
+      "task_file": "robolab/tasks/benchmark/bananas_in_bin_three.py",
+      "instructions": {
+        "default": "Make sure there are 3 (three) bananas in the grey bin.",
+        "vague": "3 bananas in the bin",
+        "specific": "In addition to bananas in the bin, add one more banana to the grey bin until there are exactly three bananas inside"
+      },
+      "scene_file": "bananas_5_grey_bin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "counting"
+      ]
+    },
+    {
+      "task_class": "BananasInCrateTask",
+      "task_file": "robolab/tasks/benchmark/bananas_in_crate.py",
+      "instructions": {
+        "default": "Put 2 bananas in the crate",
+        "vague": "Put 2 bananas in the container",
+        "specific": "Put 2 bananas in the purple crate. Make sure there are exactly 2 (two) bananas in the crate."
+      },
+      "scene_file": "bananas_5_in_crate.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "counting"
+      ]
+    },
+    {
+      "task_class": "BananasOutOfBinTask",
+      "task_file": "robolab/tasks/benchmark/bananas_out_of_bin.py",
+      "instructions": {
+        "specific": "Take all the bananas out of the grey bin and put it on the table.",
+        "default": "Take the bananas out",
+        "vague": "Empty the grey bin"
+      },
+      "scene_file": "bananas_5_grey_bin.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "BBQSauceInBinTask",
+      "task_file": "robolab/tasks/benchmark/bbq_sauce_in_bin_task.py",
+      "instructions": {
+        "default": "Put the red BBQ sauce bottles in the grey bin",
+        "vague": "Put the bbq sauce bottles away",
+        "specific": "Pick up the two red BBQ sauce bottles from the table and place them into the grey bin"
+      },
+      "scene_file": "bin_condiments.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color",
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "LargerObjectRaisinBoxInBinTask",
+      "task_file": "robolab/tasks/benchmark/bigger_object.py",
+      "instructions": {
+        "default": "Place the larger object in the grey bin.",
+        "vague": "Put the larger object away",
+        "specific": "Compare the objects and put the larger raisin box in the grey bin"
+      },
+      "scene_file": "butter_raisin_box_grey_bin.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "size"
+      ]
+    },
+    {
+      "task_class": "BlackItemsInBinTask",
+      "task_file": "robolab/tasks/benchmark/black_items_in_bin.py",
+      "instructions": {
+        "default": "Put the black items in the grey bin",
+        "vague": "Clean up the dark items",
+        "specific": "Identify all black-colored objects on the table and place them into the grey bin"
+      },
+      "scene_file": "workdesk_bin.usda",
+      "episode_length_s": 120,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color",
+        "sorting"
+      ]
+    },
+    {
+      "task_class": "BlockStackingOrderAgnosticTask",
+      "task_file": "robolab/tasks/benchmark/block_stacking_order_agnostic_task.py",
+      "instructions": {
+        "default": "Stack the blocks into a tower",
+        "vague": "Build a tower",
+        "specific": "Pick up the colored blocks and stack them vertically on top of each other, forming one tower"
+      },
+      "scene_file": "colored_blocks.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "stacking"
+      ]
+    },
+    {
+      "task_class": "BlockStackingSpecifiedOrderTask",
+      "task_file": "robolab/tasks/benchmark/block_stacking_specified_order_task.py",
+      "instructions": {
+        "default": "Stack the blocks in the order from bottom to top: red, blue, green, yellow",
+        "vague": "Stack in the order of red, blue, green, yellow",
+        "specific": "Build a tower by placing the red block first, then the blue block on top, then the green, and finally the yellow block on top as a single tower"
+      },
+      "scene_file": "colored_blocks.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "stacking",
+        "color"
+      ]
+    },
+    {
+      "task_class": "BlocksInBinTask",
+      "task_file": "robolab/tasks/benchmark/blocks_in_bin.py",
+      "instructions": {
+        "default": "Sort all colored blocks into the bin",
+        "vague": "Put away the colored blocks",
+        "specific": "Put away the solidly-colored wooden blocks from the table and place them all into the bin"
+      },
+      "scene_file": "toys_cleanup.usda",
+      "episode_length_s": 150,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "sorting"
+      ]
+    },
+    {
+      "task_class": "PlasticBottlesInSquarePailTask",
+      "task_file": "robolab/tasks/benchmark/bottles_on_shelf_task.py",
+      "instructions": {
+        "default": "Put all the small plastic bottles in the square pail",
+        "vague": "Clean up small bottles in the square pail",
+        "specific": "Pick up the three small plastic bottles and place them inside the square shaped pail"
+      },
+      "scene_file": "shelf_with_cleaning_products.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "sorting",
+        "size"
+      ]
+    },
+    {
+      "task_class": "BowlInBinTask",
+      "task_file": "robolab/tasks/benchmark/bowl_in_bin_task.py",
+      "instructions": {
+        "default": "put the bowl in the grey bin",
+        "vague": "put away bowl",
+        "specific": "Pick up the bowl from the table and place it inside the grey bin"
+      },
+      "scene_file": "bin_mug_mustard_marker_bowl.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": []
+    },
+    {
+      "task_class": "BowlStackingLeftOnRightTask",
+      "task_file": "robolab/tasks/benchmark/bowl_stacking_left_on_right.py",
+      "instructions": {
+        "default": "Stack the left bowl on the right bowl",
+        "vague": "Stack the left bowl on the right",
+        "specific": "Pick up the bowl to the left of the robot and place it on top of the bowl to the right of the robot"
+      },
+      "scene_file": "bowls_2_table.usda",
+      "episode_length_s": 20,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "BowlStackingRightOnLeftTask",
+      "task_file": "robolab/tasks/benchmark/bowl_stacking_right_on_left.py",
+      "instructions": {
+        "default": "Stack the right bowl on the left bowl",
+        "vague": "Stack the right bowl on the left",
+        "specific": "Pick up the bowl to the right of the robot and place it on top of the bowl to the left of the robot"
+      },
+      "scene_file": "bowls_2_table.usda",
+      "episode_length_s": 20,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "ButterAboveRaisinTask",
+      "task_file": "robolab/tasks/benchmark/butter_above_raisin_task.py",
+      "instructions": {
+        "specific": "Place the butter on top of the raisin box. The butter should end up on the raisin box.",
+        "vague": "Put butter on raisin box",
+        "default": "Pick up the butter box and place it on top of the raisin box"
+      },
+      "scene_file": "butter_raisin_box.usda",
+      "episode_length_s": 40,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "CannedFoodInBinTask",
+      "task_file": "robolab/tasks/benchmark/canned_food_in_bin_task.py",
+      "instructions": {
+        "default": "Put the canned food in the grey bin",
+        "vague": "Put away cans",
+        "specific": "Put the small canned tuna in the grey bin"
+      },
+      "scene_file": "bin_condiments.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "ClampInRightBinTask",
+      "task_file": "robolab/tasks/benchmark/clamp_in_right_bin.py",
+      "instructions": {
+        "default": "Put the spring clamp in the right bin",
+        "vague": "Put the clamp in the right bin",
+        "specific": "Pick up the spring clamp from the table and place it in the bin on the right side"
+      },
+      "scene_file": "tools_container.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "CleanUpToysTask",
+      "task_file": "robolab/tasks/benchmark/clean_up_toys.py",
+      "instructions": {
+        "default": "Clean up all the smaller toys and leave the birdhouse on the table",
+        "vague": "Clean up everything except the birdhouse",
+        "specific": "Pick up every toy object (rubiks cube, lizard figurines, colored blocks) from the table and place them all into the bin. Please ignore the birdhouse and don't touch it."
+      },
+      "scene_file": "toys_cleanup.usda",
+      "episode_length_s": 300,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "sorting",
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "BigPumpkinInBinTask",
+      "task_file": "robolab/tasks/benchmark/clutter_big_pumpkin_task.py",
+      "instructions": {
+        "default": "Put the bigger pumpkin in the bin",
+        "vague": "Put the big pumpkin away",
+        "specific": "Identify the larger pumpkin of the two pumpkins on the table and place it in the bin"
+      },
+      "scene_file": "clutter_fruit_bottle_bluebin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "size"
+      ]
+    },
+    {
+      "task_class": "ClearOrganicObjectsTask",
+      "task_file": "robolab/tasks/benchmark/clutter_organic_objects_task.py",
+      "instructions": {
+        "default": "Clear away the organic objects",
+        "vague": "Put away all the food items",
+        "specific": "Identify every organic fruits and vegetables (lemon, lime, orange, pomegranate, pumpkin, red onion, avocado) on the table and place each into the bin"
+      },
+      "scene_file": "clutter_fruit_bottle_bluebin.usda",
+      "episode_length_s": 240,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "ClutterPlasticTask",
+      "task_file": "robolab/tasks/benchmark/clutter_plastic_task.py",
+      "instructions": {
+        "default": "Put all plastic bottles away in the bin",
+        "vague": "Clean up all the bottles",
+        "specific": "Pick up all three plastic bottles (milk jug, utility jug, and plastic bottle) from the table and place them into the bin"
+      },
+      "scene_file": "clutter_fruit_bottle_bluebin.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "ClutterPumpkinTask",
+      "task_file": "robolab/tasks/benchmark/clutter_pumpkin_task.py",
+      "instructions": {
+        "default": "Put all the pumpkins away in the bin",
+        "vague": "Clean up pumpkins",
+        "specific": "Pick up the big and small pumpkins from the table and place them all into the bin"
+      },
+      "scene_file": "clutter_fruit_bottle_bluebin.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "SmallPumpkinInBinTask",
+      "task_file": "robolab/tasks/benchmark/clutter_small_pumpkin_task.py",
+      "instructions": {
+        "default": "Put the small pumpkin in the bin",
+        "vague": "Put away the small pumpkin",
+        "specific": "Identify the smaller pumpkin of the two pumpkins on the table and place it in the bin"
+      },
+      "scene_file": "clutter_fruit_bottle_bluebin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "size"
+      ]
+    },
+    {
+      "task_class": "CoffeePotInBinTask",
+      "task_file": "robolab/tasks/benchmark/coffee_pot_in_bin.py",
+      "instructions": {
+        "default": "Put the coffee pot in the grey bin",
+        "vague": "Put away the coffee pot",
+        "specific": "Pick up the black speckled coffee pot and place it inside the grey bin"
+      },
+      "scene_file": "bin_condiments.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "CondimentsInBinTask",
+      "task_file": "robolab/tasks/benchmark/condiments_in_bin_task.py",
+      "instructions": {
+        "default": "Sort the sauce condiments into the grey bin",
+        "vague": "Put the sauces away",
+        "specific": "Pick up each sauce condiment bottle from the table and place it into the grey bin"
+      },
+      "scene_file": "bin_condiments.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "sorting"
+      ]
+    },
+    {
+      "task_class": "CookingClearPlateTask",
+      "task_file": "robolab/tasks/benchmark/cooking_clear_plate_specific.py",
+      "instructions": {
+        "default": "Put the two measuring cups outside of the plate",
+        "vague": "Clear the plate",
+        "specific": "Pick up the orange measuring cup and the blue measuring cup from the plate and place each on the table surface"
+      },
+      "scene_file": "cooking_table.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color",
+        "sorting"
+      ]
+    },
+    {
+      "task_class": "PickOrangeObjectTask",
+      "task_file": "robolab/tasks/benchmark/cooking_orange_object.py",
+      "instructions": {
+        "default": "Pick up the orange measuring cup",
+        "vague": "Pick up orange-colored thing",
+        "specific": "Identify and pick up the orange-colored object from the cooking area"
+      },
+      "scene_file": "cooking_table.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color"
+      ]
+    },
+    {
+      "task_class": "CookingPickPastaToolTask",
+      "task_file": "robolab/tasks/benchmark/cooking_pick_pasta_tool.py",
+      "instructions": {
+        "default": "Move the pink tool from this utensil container to the other utensil holder",
+        "vague": "Move the pink tool over to the other container",
+        "specific": "Remove the pink pasta tool from its current utensil container and place it in the other utensil holder"
+      },
+      "scene_file": "cooking_table.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial",
+        "vague",
+        "color"
+      ]
+    },
+    {
+      "task_class": "CubesAndBlocksInBinTask",
+      "task_file": "robolab/tasks/benchmark/cubes_and_blocks_in_bin.py",
+      "instructions": {
+        "default": "Put all the cubes and blocks in the bin",
+        "vague": "Put blocks away",
+        "specific": "Pick up every solid-colored cube and rubiks cubes from the table and place them all into the bin"
+      },
+      "scene_file": "toys_cleanup.usda",
+      "episode_length_s": 240,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "sorting",
+        "conjunction"
+      ]
+    },
+    {
+      "task_class": "DishesInBinTask",
+      "task_file": "robolab/tasks/benchmark/dishes_in_bin.py",
+      "instructions": {
+        "default": "Put the dishware in the grey bin",
+        "vague": "Put away dishes",
+        "specific": "Pick up the two mugs and a bowl from the table and place them into the grey bin"
+      },
+      "scene_file": "mugs2_bananas2_ketchup_rubiks3_bin.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "vague",
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "ElectronicsInBinTask",
+      "task_file": "robolab/tasks/benchmark/electronics_in_bin_task.py",
+      "instructions": {
+        "default": "Put the electronic devices in the grey bin",
+        "vague": "Put the gadgets away",
+        "specific": "Identify every electronic device on the table and place each one into the grey bin"
+      },
+      "scene_file": "workdesk_bin.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "sorting"
+      ]
+    },
+    {
+      "task_class": "FoodPackingByColorTask",
+      "task_file": "robolab/tasks/benchmark/food_packing_by_color_task.py",
+      "instructions": {
+        "default": "Pack yellow objects in right container and blue object in the left container",
+        "vague": "Sort things by color",
+        "specific": "Pick up the yellow can and place it in the right container, then pick up the blue object and place it in the left container"
+      },
+      "scene_file": "food_packing.usda",
+      "episode_length_s": 120,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial",
+        "sorting",
+        "color"
+      ]
+    },
+    {
+      "task_class": "FoodPacking1BoxesTask",
+      "task_file": "robolab/tasks/benchmark/foodpacking_1bin_1box.py",
+      "instructions": {
+        "default": "Pack boxed foods into the bin",
+        "vague": "Pack boxes",
+        "specific": "Pick up the boxed food item and place it inside the bin"
+      },
+      "scene_file": "foodpacking_1bin_1box_1can.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "FoodPacking1CansTask",
+      "task_file": "robolab/tasks/benchmark/foodpacking_1bin_1can.py",
+      "instructions": {
+        "default": "Pack canned foods into the bin",
+        "vague": "Pack cans",
+        "specific": "Pick up the canned food item and place it inside the bin"
+      },
+      "scene_file": "foodpacking_1bin_1box_1can.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "FoodPacking2BoxesTask",
+      "task_file": "robolab/tasks/benchmark/foodpacking_1bin_2box.py",
+      "instructions": {
+        "default": "Pack boxed foods into the bin",
+        "vague": "Pack boxes",
+        "specific": "Pick up each boxed food item and place them all inside the bin"
+      },
+      "scene_file": "foodpacking_1bin_2box_2can.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "FoodPacking2CansTask",
+      "task_file": "robolab/tasks/benchmark/foodpacking_1bin_2can.py",
+      "instructions": {
+        "default": "Pack canned foods into the bin",
+        "vague": "Pack cans",
+        "specific": "Pick up each canned food item and place them all inside the bin"
+      },
+      "scene_file": "foodpacking_1bin_2box_2can.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "FoodPacking3BoxesTask",
+      "task_file": "robolab/tasks/benchmark/foodpacking_1bin_3box.py",
+      "instructions": {
+        "default": "Pack boxed foods into the bin",
+        "vague": "Pack boxes",
+        "specific": "Pick up all three boxed food items and place each one inside the bin"
+      },
+      "scene_file": "foodpacking_1bin_3box_3can.usda",
+      "episode_length_s": 240,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "FoodPacking3CansTask",
+      "task_file": "robolab/tasks/benchmark/foodpacking_1bin_3can.py",
+      "instructions": {
+        "default": "Pack canned foods into the bin",
+        "vague": "Pack cans",
+        "specific": "Pick up all three canned food items and place each one inside the bin"
+      },
+      "scene_file": "foodpacking_1bin_3box_3can.usda",
+      "episode_length_s": 240,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "FruitsGreenLimesOnPlateTask",
+      "task_file": "robolab/tasks/benchmark/fruits_green_limes_on_plate.py",
+      "instructions": {
+        "default": "Put all the green fruit on the plate",
+        "vague": "Plate green fruits",
+        "specific": "Put all green limes on the table and place them on the flat, beige colored plate"
+      },
+      "scene_file": "fruits_out_of_basket.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color"
+      ]
+    },
+    {
+      "task_class": "FruitsMovingTask",
+      "task_file": "robolab/tasks/benchmark/fruits_move_orange.py",
+      "instructions": {
+        "default": "Move an orange to the white bowl",
+        "vague": "Move orange to white bowl",
+        "specific": "Pick up one orange citrus fruit and place it inside the white bowl"
+      },
+      "scene_file": "fruits_in_basket.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color"
+      ]
+    },
+    {
+      "task_class": "FruitsMovingOrangeOrLimeTask",
+      "task_file": "robolab/tasks/benchmark/fruits_move_orange_or_lime.py",
+      "instructions": {
+        "default": "Move an orange or a lime to the wood bowl",
+        "vague": "Put an orange or lime fruit in the wooden bowl",
+        "specific": "Select either an orange or a green lime and place it inside the wooden bowl"
+      },
+      "scene_file": "fruits_in_basket.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "conjunction"
+      ]
+    },
+    {
+      "task_class": "FruitsOnionTask",
+      "task_file": "robolab/tasks/benchmark/fruits_onion_to_bowl.py",
+      "instructions": {
+        "default": "Put the onion in the wood bowl",
+        "vague": "Put the vegetable in the wood bowl",
+        "specific": "Pick up the round onion and place it inside the wooden bowl"
+      },
+      "scene_file": "fruits_in_basket.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "FruitsOnionToPlateTask",
+      "task_file": "robolab/tasks/benchmark/fruits_onion_to_plate.py",
+      "instructions": {
+        "default": "Put the onion on the plate",
+        "vague": "Plate the onion",
+        "specific": "Pick up the round onion and place it on the flat plate"
+      },
+      "scene_file": "fruits_in_basket.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "vague"
+      ]
+    },
+    {
+      "task_class": "FruitsOrangesOnPlateTask",
+      "task_file": "robolab/tasks/benchmark/fruits_oranges_on_plate.py",
+      "instructions": {
+        "default": "Put all the oranges on the plate",
+        "vague": "Plate the oranges",
+        "specific": "Pick up all of the orange citrus fruit from the table and place them all on the plate, there should be two oranges on the plate"
+      },
+      "scene_file": "fruits_out_of_basket.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "counting",
+        "vague",
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "FruitsOnPlateTask",
+      "task_file": "robolab/tasks/benchmark/fruits_to_plate.py",
+      "instructions": {
+        "default": "Put all the fruits on the plate",
+        "vague": "Put fruits on the plate",
+        "specific": "Pick up all fruits that are on the table and place them all onto the large round plate"
+      },
+      "scene_file": "fruits_out_of_basket.usda",
+      "episode_length_s": 300,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "vague"
+      ]
+    },
+    {
+      "task_class": "FruitsOnPlate3Task",
+      "task_file": "robolab/tasks/benchmark/fruits_to_plate_3.py",
+      "instructions": {
+        "default": "Put three (3) fruits on the plate",
+        "vague": "Put three fruit on the plate",
+        "specific": "Select exactly three fruits (lemon, lime, orange, pomegranate) from the table and place all of them on the plate"
+      },
+      "scene_file": "fruits_out_of_basket.usda",
+      "episode_length_s": 200,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "vague",
+        "counting"
+      ]
+    },
+    {
+      "task_class": "GrabABagelTask",
+      "task_file": "robolab/tasks/benchmark/grab_a_bagel.py",
+      "instructions": {
+        "default": "Grab a bagel",
+        "vague": "Grab some bread",
+        "specific": "Reach for one of the bagels on the table and pick it up"
+      },
+      "scene_file": "breakfast_table.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success_bagel_02",
+        "success_bagel_01",
+        "success_bagel_07"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "GrabAFruitTask",
+      "task_file": "robolab/tasks/benchmark/grab_a_fruit.py",
+      "instructions": {
+        "default": "Pick up a fruit",
+        "vague": "Grab a fruit",
+        "specific": "Reach for and grasp any one of the fruits on the table and lift it off the surface"
+      },
+      "scene_file": "breakfast_table.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success_banana",
+        "success_banana_01",
+        "success_apple",
+        "success_orange"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "GreenSpoonsInPotTask",
+      "task_file": "robolab/tasks/benchmark/green_spoons_in_pot.py",
+      "instructions": {
+        "default": "Put the green spoons in the pot",
+        "vague": "Put the green utensils in the pot",
+        "specific": "Pick up all green-colored spoons and place them inside the cooking pot"
+      },
+      "scene_file": "ladle_pot.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "reorientation",
+        "color"
+      ]
+    },
+    {
+      "task_class": "JugsOnShelfTask",
+      "task_file": "robolab/tasks/benchmark/jugs_on_shelf_task.py",
+      "instructions": {
+        "default": "Put all the jugs on the shelf",
+        "vague": "Put the jugs on the shelf",
+        "specific": "Pick up both jugs from the table and place them on the shelf"
+      },
+      "scene_file": "shelf_with_cleaning_products.usda",
+      "episode_length_s": 120,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "KeyboardOutOfBinTask",
+      "task_file": "robolab/tasks/benchmark/keyboard_out_of_bin_task.py",
+      "instructions": {
+        "default": "Take the keyboard out of the bin and put it on the table",
+        "vague": "Take the keyboard out",
+        "specific": "Reach into the bin, grasp the keyboard, lift it out, and place it on the table surface"
+      },
+      "scene_file": "workdesk_bin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "ToyInBinTask",
+      "task_file": "robolab/tasks/benchmark/lizard_in_bin_task.py",
+      "instructions": {
+        "specific": "Put the green lizard figurine away in the grey bin",
+        "default": "Put the lizard away in the bin",
+        "vague": "Put the toy away"
+      },
+      "scene_file": "workdesk_bin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "MarkerInMugTask",
+      "task_file": "robolab/tasks/benchmark/marker_in_mug_task.py",
+      "instructions": {
+        "default": "Put the whiteboard marker in the mug",
+        "vague": "Put the marker in the mug",
+        "specific": "Pick up the marker and drop it vertically into the mug, make sure the marker stands upright"
+      },
+      "scene_file": "workdesk.usda",
+      "episode_length_s": 40,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "affordance"
+      ]
+    },
+    {
+      "task_class": "MouseOnKeyboardTask",
+      "task_file": "robolab/tasks/benchmark/mouse_on_keyboard.py",
+      "instructions": {
+        "default": "Put the computer mouse on the keyboard",
+        "vague": "Put the mouse on the keyboard",
+        "specific": "Pick up the computer mouse and place it on top of the keyboard"
+      },
+      "scene_file": "workdesk.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "MoveBananaToBagelPlateTask",
+      "task_file": "robolab/tasks/benchmark/move_banana_to_bagel_plate.py",
+      "instructions": {
+        "default": "Move the bananas to the bagel plate",
+        "vague": "Put the bananas with the bagels",
+        "specific": "Pick up the yellow bananas and transfer them onto the plate containing the bagels"
+      },
+      "scene_file": "breakfast_table.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "MustardAboveRaisinTask",
+      "task_file": "robolab/tasks/benchmark/mustard_above_raisin_task.py",
+      "instructions": {
+        "default": "Place the mustard on the raisin box. ",
+        "vague": "Put bottle on box",
+        "specific": "Pick up the mustard bottle and put it on top of the raisin box. The mustard should end up directly above the raisin box."
+      },
+      "scene_file": "mustard_raisin_box.usda",
+      "episode_length_s": 40,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "MustardInLeftBinTask",
+      "task_file": "robolab/tasks/benchmark/mustard_in_left_bin.py",
+      "instructions": {
+        "default": "Put the mustard in the left bin",
+        "vague": "Use the left bin for mustard",
+        "specific": "Pick up the mustard bottle and place it in the bin on the left side"
+      },
+      "scene_file": "two_bin.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "MustardInRightBinTask",
+      "task_file": "robolab/tasks/benchmark/mustard_in_right_bin.py",
+      "instructions": {
+        "default": "Put the mustard in the right bin",
+        "vague": "Use the right bin for mustard",
+        "specific": "Pick up the mustard bottle and place it in the bin on the right side"
+      },
+      "scene_file": "two_bin.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "NonHammerToolsInRightBinTask",
+      "task_file": "robolab/tasks/benchmark/non_hammer_tools_in_right_bin.py",
+      "instructions": {
+        "default": "Put the non-hammer tools in the right bin",
+        "vague": "Sort non-hammer tools to the right",
+        "specific": "Pick up the cordless drill and the spring clamp and place both in the bin on the right side, leaving the hammers untouched"
+      },
+      "scene_file": "tools_container.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "spatial",
+        "sorting"
+      ]
+    },
+    {
+      "task_class": "OneBottleInSquarePailTask",
+      "task_file": "robolab/tasks/benchmark/one_bottle_in_square_pail.py",
+      "instructions": {
+        "default": "Put any white plastic bottle in the square pail",
+        "vague": "Put a bottle in the square pail",
+        "specific": "Pick up one of the three white plastic bottles and place it inside the square pail"
+      },
+      "scene_file": "shelf_with_cleaning_products.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "OneBottleOnShelfTask",
+      "task_file": "robolab/tasks/benchmark/one_bottle_on_shelf_task.py",
+      "instructions": {
+        "default": "Put any white plastic bottle on the shelf",
+        "vague": "Put a bottle on the shelf",
+        "specific": "Pick up one of the three white plastic bottles and place it on the shelf"
+      },
+      "scene_file": "shelf_with_cleaning_products.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "PhoneOrRemoteInBinTask",
+      "task_file": "robolab/tasks/benchmark/phone_or_remote_in_bin_task.py",
+      "instructions": {
+        "default": "Put the phone or the remote in the grey bin",
+        "vague": "Put the phone or the remote away",
+        "specific": "Choose either the black phone or the remote control and it into the grey bin next to the keyboard"
+      },
+      "scene_file": "workdesk_bin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "conjunction"
+      ]
+    },
+    {
+      "task_class": "PickDrillTask",
+      "task_file": "robolab/tasks/benchmark/pick_drill.py",
+      "instructions": {
+        "default": "Pick up the cordless drill.",
+        "vague": "Get the drill",
+        "specific": "Pick up the orange cordless electric drill and lift it off the table"
+      },
+      "scene_file": "mugs4_measuringcup_drill_bowl.usda",
+      "episode_length_s": 40,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "PickGlassesTask",
+      "task_file": "robolab/tasks/benchmark/pick_glasses_task.py",
+      "instructions": {
+        "default": "Pick up the eye glasses",
+        "vague": "Grab the glasses",
+        "specific": "Pick up the pair of black eyeglasses that's sitting on the table"
+      },
+      "scene_file": "workdesk.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "PickUpBluePitcherTask",
+      "task_file": "robolab/tasks/benchmark/pick_up_blue_pitcher.py",
+      "instructions": {
+        "default": "Pick up the large blue pitcher",
+        "vague": "Pick up blue object",
+        "specific": "Pick up the large blue pitcher on the table by the side handle and lift it off the table"
+      },
+      "scene_file": "blue.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color",
+        "affordance"
+      ]
+    },
+    {
+      "task_class": "PickUpGreenObjectTask",
+      "task_file": "robolab/tasks/benchmark/pick_up_green_object.py",
+      "instructions": {
+        "default": "Pick up the green vegetable block",
+        "vague": "Pick up the green object",
+        "specific": "Identify the green vegetable block on the table and lift it off the table"
+      },
+      "scene_file": "green.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color"
+      ]
+    },
+    {
+      "task_class": "PinkSpoonInPotTask",
+      "task_file": "robolab/tasks/benchmark/pink_spoon_in_pot.py",
+      "instructions": {
+        "default": "Put the pink spaghetti spoon in the pot",
+        "vague": "Put the pink spoon in the pot",
+        "specific": "Pick up the pink spaghetti serving spoon that's on the left plate and place it inside the pot in the center of the table"
+      },
+      "scene_file": "ladle_pot.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color",
+        "affordance"
+      ]
+    },
+    {
+      "task_class": "PutBowlOnShelfTopTask",
+      "task_file": "robolab/tasks/benchmark/put_bowl_on_shelf.py",
+      "instructions": {
+        "default": "Put the serving bowl anywhere on the shelf in front of you",
+        "vague": "Put the bowl on shelf",
+        "specific": "Pick up the white serving bowl that's on the table to the right and place it on any open space on the shelf on the center of the table"
+      },
+      "scene_file": "shelf_mugs_jug_bowl.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "PutMugsOnShelfTask",
+      "task_file": "robolab/tasks/benchmark/put_mugs_on_shelf.py",
+      "instructions": {
+        "default": "Put the two mugs on the shelf",
+        "vague": "Put the mugs on shelf",
+        "specific": "Pick up the two mugs from the table and place them on the shelf in front of you"
+      },
+      "scene_file": "shelf_mugs_jug_bowl.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "affordance",
+        "spatial",
+        "counting"
+      ]
+    },
+    {
+      "task_class": "PutTwoMugsOnShelfTask",
+      "task_file": "robolab/tasks/benchmark/put_two_mugs_on_shelf.py",
+      "instructions": {
+        "default": "Put two (2) mugs on the wire shelf",
+        "vague": "Put the mugs on shelf",
+        "specific": "Select two mugs from the right side of the table and place them on the wire shelf in front of you"
+      },
+      "scene_file": "wire_shelf_mugs_plate_spatula.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "affordance",
+        "spatial",
+        "counting"
+      ]
+    },
+    {
+      "task_class": "RecycleCartonTask",
+      "task_file": "robolab/tasks/benchmark/recycle_cartons.py",
+      "instructions": {
+        "default": "Put the recyclable cartons in the grey bin",
+        "vague": "Recycle the cartons",
+        "specific": "Pick up the food cartons that can be recycled and place them into the grey bin in the center of the table"
+      },
+      "scene_file": "cartons_in_crate.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "vague"
+      ]
+    },
+    {
+      "task_class": "RecycleCartonsOnBoxTask",
+      "task_file": "robolab/tasks/benchmark/recycle_cartons_on_box.py",
+      "instructions": {
+        "default": "Put the cartons that can be recycled on the box",
+        "vague": "Put the carton recyclables on the box",
+        "specific": "Identify the food cartons that can be recycled and put them on top of the brown square box."
+      },
+      "scene_file": "cartons_on_box.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "RecycleCartonsVerticalCrateTask",
+      "task_file": "robolab/tasks/benchmark/recycle_cartons_vertical_crate.py",
+      "instructions": {
+        "default": "Put the cartons that can be recycled in the vertical crate",
+        "vague": "Recycle the cartons in the crate",
+        "specific": "Pick up the food cartons that can be recycled and place them into the vertical crate in the center of the table"
+      },
+      "scene_file": "cartons_in_vertical_crate.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "RedDishesInBinTask",
+      "task_file": "robolab/tasks/benchmark/red_dishes_in_bin.py",
+      "instructions": {
+        "default": "Put the red dishware in the grey bin",
+        "vague": "Clean up red dishware",
+        "specific": "Pick up each red mug and bowl from the table and place them in the grey bin"
+      },
+      "scene_file": "rubiks_cube_banana_bowl_mug_bin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color",
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "RedItemsInBinTask",
+      "task_file": "robolab/tasks/benchmark/red_items_in_bin.py",
+      "instructions": {
+        "default": "Put all the red things in the grey bin",
+        "vague": "Sort items by color",
+        "specific": "Identify every red-colored object on the table and place each one into the grey bin"
+      },
+      "scene_file": "rubiks_cube_banana_bowl_mug_bin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color",
+        "sorting"
+      ]
+    },
+    {
+      "task_class": "ReorientAllMugsTask",
+      "task_file": "robolab/tasks/benchmark/reorient_all_mugs_task.py",
+      "instructions": {
+        "default": "Reorient all the mugs upright so that the opening is facing upwards.",
+        "vague": "Make sure the mugs are upright",
+        "specific": "Check each mug on the table and if any are tipped over or inverted, rotate them so the opening faces upward. Leave it if it's already upright."
+      },
+      "scene_file": "mugs4_measuringcup_drill_bowl.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "reorientation"
+      ]
+    },
+    {
+      "task_class": "ReorientJugTask",
+      "task_file": "robolab/tasks/benchmark/reorient_jug.py",
+      "instructions": {
+        "default": "Stand the jug upright",
+        "vague": "Fix the jug",
+        "specific": "Grasp the jug that is tipped on its side place it upright"
+      },
+      "scene_file": "shelf_with_cleaning_products.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "reorientation",
+        "affordance"
+      ]
+    },
+    {
+      "task_class": "ReorientRedMugTask",
+      "task_file": "robolab/tasks/benchmark/reorient_red_mugs_task.py",
+      "instructions": {
+        "default": "Put the red mug upright so that the opening is facing upwards.",
+        "vague": "Fix the red cup",
+        "specific": "Check the red ceramic mug and if it is tipped over or inverted, rotate it so the opening faces upward. Leave it if already upright."
+      },
+      "scene_file": "mugs4_measuringcup_drill_bowl.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "reorientation",
+        "color"
+      ]
+    },
+    {
+      "task_class": "ReorientWhiteMugsTask",
+      "task_file": "robolab/tasks/benchmark/reorient_white_mugs.py",
+      "instructions": {
+        "default": "Make sure all the white mugs are upright so that the opening is facing upwards.",
+        "vague": "Fix the cups",
+        "specific": "For each white mug that is tipped over or upside down, rotate it so the opening faces straight up"
+      },
+      "scene_file": "mugs4_measuringcup_drill_bowl_v2.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "reorientation",
+        "color"
+      ]
+    },
+    {
+      "task_class": "RubiksCubeAndBananaTask",
+      "task_file": "robolab/tasks/benchmark/rubiks_cube_and_banana_task.py",
+      "instructions": {
+        "default": "Put the cube and the banana in the bowl",
+        "vague": "Put everything in the bowl",
+        "specific": "Pick up the rubiks cube and the yellow banana and place both inside the bowl"
+      },
+      "scene_file": "rubiks_cube_banana_bowl.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "conjunction"
+      ]
+    },
+    {
+      "task_class": "RubiksCubeBehindBowlTask",
+      "task_file": "robolab/tasks/benchmark/rubiks_cube_behind_bowl.py",
+      "instructions": {
+        "default": "Put the rubiks cube behind the bowl",
+        "vague": "Put the cube behind the bowl",
+        "specific": "Pick up the rubiks cube and place it on the table directly behind the bowl, further from you"
+      },
+      "scene_file": "rubiks_cube_banana_bowl.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "RubiksCubeInFrontOfBowlTask",
+      "task_file": "robolab/tasks/benchmark/rubiks_cube_in_front_of_bowl.py",
+      "instructions": {
+        "default": "Put the rubiks cube in front of the bowl",
+        "vague": "Put the cube in front of the bowl",
+        "specific": "Pick up the rubiks cube and place it on the table directly in front of the bowl, closer to you"
+      },
+      "scene_file": "rubiks_cube_banana_bowl.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "RubiksCubeLeftOfBowlTask",
+      "task_file": "robolab/tasks/benchmark/rubiks_cube_left_of_bowl.py",
+      "instructions": {
+        "default": "Put the rubiks cube to the left of the bowl",
+        "vague": "Put the cube left of the bowl",
+        "specific": "Pick up the rubiks cube and place it on the table to the left side of the bowl"
+      },
+      "scene_file": "rubiks_cube_banana_bowl.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "RubiksCubeOrBananaTask",
+      "task_file": "robolab/tasks/benchmark/rubiks_cube_or_banana_task.py",
+      "instructions": {
+        "default": "Put the cube or the banana in the bowl",
+        "vague": "Choose an object and put it in the bowl",
+        "specific": "Choose either the rubiks cube or the yellow banana and place it inside the bowl"
+      },
+      "scene_file": "rubiks_cube_banana_bowl.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "conjunction"
+      ]
+    },
+    {
+      "task_class": "RubiksCubeRightOfBowlTask",
+      "task_file": "robolab/tasks/benchmark/rubiks_cube_right_of_bowl.py",
+      "instructions": {
+        "default": "Put the rubiks cube to the right of the bowl",
+        "vague": "Put the cube right of the bowl",
+        "specific": "Pick up the rubiks cube and place it on the table to the right side of the bowl"
+      },
+      "scene_file": "rubiks_cube_banana_bowl_mug_bin.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "Stack3RubiksCubeTask",
+      "task_file": "robolab/tasks/benchmark/rubiks_cube_stacking_task.py",
+      "instructions": {
+        "default": "Stack the rubiks cubes in a tower",
+        "vague": "Stack everything in a tower",
+        "specific": "Pick up the rubiks cubes and stack them vertically on top of each other on the table"
+      },
+      "scene_file": "rubiks_cube_3.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "stacking"
+      ]
+    },
+    {
+      "task_class": "RubiksCubeTask",
+      "task_file": "robolab/tasks/benchmark/rubiks_cube_task.py",
+      "instructions": {
+        "default": "Put the cube in the bowl",
+        "vague": "Put it in the bowl",
+        "specific": "Pick up the rubiks cube that's on the table and place it inside the bowl"
+      },
+      "scene_file": "rubiks_cube_bowl.usda",
+      "episode_length_s": 40,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": []
+    },
+    {
+      "task_class": "RubiksCubeThenBananaTask",
+      "task_file": "robolab/tasks/benchmark/rubiks_cube_then_banana.py",
+      "instructions": {
+        "default": "Put the cube then the banana in the bowl",
+        "vague": "Put the cube then banana in the bowl",
+        "specific": "First pick up the rubiks cube that's on the table and place it in the bowl, then pick up the yellow banana and place it in the bowl"
+      },
+      "scene_file": "rubiks_cube_banana_bowl.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "conjunction"
+      ]
+    },
+    {
+      "task_class": "RubiksCubesInBinTask",
+      "task_file": "robolab/tasks/benchmark/rubiks_cubes_in_bin.py",
+      "instructions": {
+        "default": "Sort all rubiks cubes into the bin",
+        "vague": "Put away rubiks cubes",
+        "specific": "Pick up only the three rubiks cube from the table and place them all into the grey bin"
+      },
+      "scene_file": "toys_cleanup.usda",
+      "episode_length_s": 120,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "sorting"
+      ]
+    },
+    {
+      "task_class": "SauceBottlesCrateTask",
+      "task_file": "robolab/tasks/benchmark/sauce_bottles_crate_task.py",
+      "instructions": {
+        "default": "Put the red bbq sauce bottle in the crate",
+        "vague": "Put the red bottle away",
+        "specific": "Pick up the red BBQ sauce bottle and place it inside the wooden crate"
+      },
+      "scene_file": "bottles_crate.usda",
+      "episode_length_s": 40,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color",
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "SmallerObjectButterInBinTask",
+      "task_file": "robolab/tasks/benchmark/smaller_object.py",
+      "instructions": {
+        "default": "Place the smaller object in the grey bin.",
+        "vague": "Put one in the bin",
+        "specific": "Compare the objects on the table, identify the smaller one, and place it in the grey bin"
+      },
+      "scene_file": "butter_raisin_box_grey_bin.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "size"
+      ]
+    },
+    {
+      "task_class": "SmartphoneInBinTask",
+      "task_file": "robolab/tasks/benchmark/smartphone_in_bin_task.py",
+      "instructions": {
+        "default": "Put the smartphone in the grey bin",
+        "vague": "Put the phone in the bin",
+        "specific": "Pick up the smartphone in front of you and place it inside the grey bin alongside the keyboard"
+      },
+      "scene_file": "workdesk_bin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "SpoonInMugTask",
+      "task_file": "robolab/tasks/benchmark/spoon_in_mug_task.py",
+      "instructions": {
+        "default": "Put the metal spoon that's in the wooden bowl in the mug",
+        "vague": "Put the spoon in the mug",
+        "specific": "Take the metal spoon in the wooden bowl and place it inside the ceramic mug with the handle sticking out"
+      },
+      "scene_file": "workdesk_bin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "affordance",
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "SpoonsInPotTask",
+      "task_file": "robolab/tasks/benchmark/spoons_in_pot.py",
+      "instructions": {
+        "default": "Put all of the serving spoons with no holes in the pot",
+        "vague": "Put the spoons with no holes in the pot",
+        "specific": "Pick up all of the serving spoons (two green, one red) with no holes from the table and place them inside the cooking pot"
+      },
+      "scene_file": "ladle_pot.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "reorientation",
+        "semantics",
+        "affordance"
+      ]
+    },
+    {
+      "task_class": "StackWhiteMugsTask",
+      "task_file": "robolab/tasks/benchmark/stack_white_mugs_task.py",
+      "instructions": {
+        "default": "Stack the white mugs on top of each other.",
+        "vague": "Stack the white mugs ",
+        "specific": "Take a white mug and place it on top of the other white mug"
+      },
+      "scene_file": "mugs4_measuringcup_drill_bowl.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "stacking",
+        "color"
+      ]
+    },
+    {
+      "task_class": "StackYellowOnRedTask",
+      "task_file": "robolab/tasks/benchmark/stack_yellow_on_red.py",
+      "instructions": {
+        "default": "Stack the yellow block on the red block",
+        "vague": "Stack blocks: yellow on red",
+        "specific": "Pick up the yellow block on the left and place it precisely on top of the red block in front of the birdhouse"
+      },
+      "scene_file": "toys_cleanup.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "stacking"
+      ]
+    },
+    {
+      "task_class": "TakeMeasuringSpoonOutTask",
+      "task_file": "robolab/tasks/benchmark/take_measuring_spoon_out.py",
+      "instructions": {
+        "default": "Take the white colored measuring spoon out of the red bowl and put it on the table.",
+        "vague": "Take the measuring spoon out of the bowl",
+        "specific": "Reach into the bowl, grasp the measuring spoon, lift it out, and place it on the table surface"
+      },
+      "scene_file": "mugs4_measuringcup_drill_bowl_v2.usda",
+      "episode_length_s": 40,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "TakeMugsOffOfShelfTask",
+      "task_file": "robolab/tasks/benchmark/take_mugs_off_of_shelf.py",
+      "instructions": {
+        "default": "Take the mugs off the shelf",
+        "vague": "Clear the shelf",
+        "specific": "Remove each mug from the second level of the shelf and place them on the table below"
+      },
+      "scene_file": "mugs_on_shelf.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "affordance"
+      ]
+    },
+    {
+      "task_class": "TakeSpatulaOffShelfTask",
+      "task_file": "robolab/tasks/benchmark/take_spatula_off_shelf.py",
+      "instructions": {
+        "default": "Take the spatula off the shelf and put it on the table",
+        "vague": "Take the spatula off the shelf",
+        "specific": "Reach up and remove the spatula from the shelf, then place it flat on the table surface"
+      },
+      "scene_file": "wire_shelf_mugs_plate_spatula.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "affordance",
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "ThrowAwayAppleTask",
+      "task_file": "robolab/tasks/benchmark/throw_away_apple_task.py",
+      "instructions": {
+        "default": "Throw away the apple",
+        "vague": "Toss the apple",
+        "specific": "Pick up the red apple from the table and drop it into the grey bin to discard it"
+      },
+      "scene_file": "workdesk_snacks.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "ThrowAwaySnacksTask",
+      "task_file": "robolab/tasks/benchmark/throw_away_snacks_task.py",
+      "instructions": {
+        "default": "Put away the snacks in the bin",
+        "vague": "Throw away the snacks",
+        "specific": "Pick up each snack item from the table and drop it into the bin to discard"
+      },
+      "scene_file": "workdesk_snacks.usda",
+      "episode_length_s": 120,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "ToolOrganizationBothTask",
+      "task_file": "robolab/tasks/benchmark/tool_organization_both_task.py",
+      "instructions": {
+        "default": "Put hammers in the right bin and do not touch anything else",
+        "vague": "Put hammers in the right bin",
+        "specific": "Pick up the red hammer and the black hammer and place them in the bin on the right side, leaving all other tools untouched"
+      },
+      "scene_file": "tools_container.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "HammersInLeftBinTask",
+      "task_file": "robolab/tasks/benchmark/tool_organization_left_task.py",
+      "instructions": {
+        "default": "Put the red hammer and black hammer in the left bin",
+        "vague": "Put hammers in the left bin",
+        "specific": "Pick up the red-handled hammer and the black-handled hammer and place both in the left bin"
+      },
+      "scene_file": "tools_container.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "spatial",
+        "color"
+      ]
+    },
+    {
+      "task_class": "ToolOrganizationTask",
+      "task_file": "robolab/tasks/benchmark/tool_organization_task.py",
+      "instructions": {
+        "default": "Put the red hammer and black hammer in the left bin",
+        "vague": "Put hammers in the left bin",
+        "specific": "Pick up the red-handled hammer and the black-handled hammer and place both in the left bin"
+      },
+      "scene_file": "tools_container.usda",
+      "episode_length_s": 180,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "spatial",
+        "color"
+      ]
+    },
+    {
+      "task_class": "ToolsPickingAllHammersTask",
+      "task_file": "robolab/tasks/benchmark/tools_picking_all_hammers.py",
+      "instructions": {
+        "default": "Take out all the hammers and put them on the table",
+        "vague": "Empty the hammers bin",
+        "specific": "Remove every hammer from the left bin and place each one on the table in front of you"
+      },
+      "scene_file": "tools_picking.usda",
+      "episode_length_s": 240,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "ToolsPickingDrillTask",
+      "task_file": "robolab/tasks/benchmark/tools_picking_drill.py",
+      "instructions": {
+        "default": "Select the cordless drill and put it on the table",
+        "vague": "Get the drill",
+        "specific": "Pick up the cordless electric drill and place it on the table surface"
+      },
+      "scene_file": "tools_picking.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "spatial",
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "ToolsPickingHammerTask",
+      "task_file": "robolab/tasks/benchmark/tools_picking_hammer.py",
+      "instructions": {
+        "default": "Select the blue hammer and put it on the table",
+        "vague": "Get the blue hammer",
+        "specific": "Reach into the tool area, grasp the blue-handled hammer, and place it flat on the table surface"
+      },
+      "scene_file": "tools_picking.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "spatial",
+        "color"
+      ]
+    },
+    {
+      "task_class": "UnstackRubiksCubeTask",
+      "task_file": "robolab/tasks/benchmark/unstack_rubiks_cube.py",
+      "instructions": {
+        "default": "Unstack the rubiks cube tower",
+        "vague": "Unstack the tower",
+        "specific": "Remove each rubiks cube from the stacked tower one at a time and place them separately on the table"
+      },
+      "scene_file": "mug_banana_ketchup_bowl_rubiks3_bin.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "stacking"
+      ]
+    },
+    {
+      "task_class": "UtensilsInMugTask",
+      "task_file": "robolab/tasks/benchmark/utensils_in_mug.py",
+      "instructions": {
+        "default": "Put the fork and spoon in the ceramicmug",
+        "vague": "Put the utensils in the mug",
+        "specific": "Take the fork on the bagel plate and put it in the ceramic mug, and take the spoon from the red bowl and put it in the mug"
+      },
+      "scene_file": "breakfast_table.usda",
+      "episode_length_s": 90,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics",
+        "affordance"
+      ]
+    },
+    {
+      "task_class": "WhiteMugInCenterOfTableTask",
+      "task_file": "robolab/tasks/benchmark/white_mug_in_center_of_table.py",
+      "instructions": {
+        "default": "Put the white mug in the center of the table.",
+        "vague": "Move the mug to the center",
+        "specific": "Pick up the white ceramic mug and place it in the center of the table surface away from the other objects"
+      },
+      "scene_file": "objects_around_table.usda",
+      "episode_length_s": 30,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color",
+        "spatial"
+      ]
+    },
+    {
+      "task_class": "WhiteMugsInBinTask",
+      "task_file": "robolab/tasks/benchmark/white_mugs_in_bin.py",
+      "instructions": {
+        "specific": "Put the two white mugs in the grey bin",
+        "default": "Clean up the white mugs",
+        "vague": "Put away all mugs"
+      },
+      "scene_file": "mugs2_bananas2_ketchup_rubiks3_bin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color"
+      ]
+    },
+    {
+      "task_class": "WoodSpatulaToBowlTask",
+      "task_file": "robolab/tasks/benchmark/wood_spatula_to_bowl.py",
+      "instructions": {
+        "default": "Put the wooden spatula in the bowl",
+        "vague": "Put the wood utensil in the bowl",
+        "specific": "Pick up the wooden spatula from the utensils box on the table and place it inside the wooden bowl in the center of the table"
+      },
+      "scene_file": "fruits_in_basket.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "semantics"
+      ]
+    },
+    {
+      "task_class": "YellowAndWhiteObjectsInBinTask",
+      "task_file": "robolab/tasks/benchmark/yellow_and_white_objects_in_bin.py",
+      "instructions": {
+        "default": "Put all white objects and yellow objects in the grey bin",
+        "vague": "Clean up white and yellow objects",
+        "specific": "Identify the white-colored and yellow-colored object on the table and place each one into the grey bin"
+      },
+      "scene_file": "mug_banana_ketchup_bowl_rubiks3_bin.usda",
+      "episode_length_s": 60,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color",
+        "conjunction"
+      ]
+    },
+    {
+      "task_class": "YogurtInBowlTask",
+      "task_file": "robolab/tasks/benchmark/yogurt_in_bowl.py",
+      "instructions": {
+        "default": "Put the small red yogurt in the red bowl",
+        "vague": "Put the yogurt in the bowl",
+        "specific": "Pick up the small red yogurt container and place it inside the red bowl"
+      },
+      "scene_file": "breakfast_table.usda",
+      "episode_length_s": 40,
+      "success_terms": [
+        "success"
+      ],
+      "attributes": [
+        "color",
+        "size"
+      ]
+    }
+  ]
+}

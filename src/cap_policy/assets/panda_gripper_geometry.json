@@ -1,0 +1,62 @@
+{
+  "profile": "panda_parallel_gripper_robosuite_1.5.2",
+  "provenance": "Fixed robot CAD/collision geometry and deployment FK calibration; not live simulator state.",
+  "units": "meters",
+  "eef_frame": "The encoder-derived eef_position and eef_quaternion_xyzw refer to the gripper eef/grip_site frame, also the point controlled by robot.move_to. This is not the wrist or flange origin.",
+  "nominal_grasp_reference_eef": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "nominal_grasp_reference_description": "The EEF origin is the nominal reference between the fingertips. It is a geometric aiming reference, not evidence that an object has been grasped. For symmetric jaw motion, the actual contact-pad midpoint is [0,0,-0.0036] in this frame.",
+  "finger_extension_axis_eef": [
+    0.0,
+    0.0,
+    1.0
+  ],
+  "jaw_closing_axis_eef": [
+    1.0,
+    0.0,
+    0.0
+  ],
+  "collision_aabb_eef": {
+    "minimum": [
+      -0.1005,
+      -0.0317,
+      -0.123
+    ],
+    "maximum": [
+      0.104,
+      0.0317,
+      0.0093
+    ],
+    "scope": "Conservative box enclosing the hand and both finger collision meshes and contact pads across the full jaw range. Excludes robot arm, held objects and non-collision visualization sites."
+  },
+  "fingertip_max_z_eef": 0.009249034,
+  "contact_pad_half_size_eef": [
+    0.004,
+    0.008,
+    0.008
+  ],
+  "contact_pad_center_z_eef": -0.0036,
+  "full_open_inner_pad_gap": 0.079,
+  "world_clearance": "Let p,R be the measured EEF world position and rotation from its XYZW quaternion. A conservative lower world Z of the gripper is p[2] + sum(min(R[2,j]*box_min[j], R[2,j]*box_max[j]) for j=0,1,2). Compare with a tabletop height estimated from current sensor data and account for sensing/control tolerance. Do not subtract a fixed world-Z offset without checking orientation. When local +Z points exactly downward, the lowest fingertip lies about 0.00925 m below EEF.",
+  "limitations": [
+    "Fixed dimensions are robot deployment parameters, not measured object locations.",
+    "Contact-pad geometry alone does not establish force closure or grasp success.",
+    "AABB/table clearance is not whole-arm collision avoidance or a contact guarantee."
+  ],
+  "static_sources": [
+    "cap_policy/assets/panda_kinematics.json",
+    "robosuite/models/assets/robots/panda/robot.xml",
+    "robosuite/models/assets/grippers/panda_gripper.xml",
+    "robosuite/models/assets/grippers/meshes/panda_gripper/hand.stl",
+    "robosuite/models/assets/grippers/meshes/panda_gripper/finger.stl"
+  ],
+  "source_sha256": {
+    "grippers/panda_gripper.xml": "066fd7ae45afb11e1844869360e587646e9768210ba5389aa3cd35292cde29c1",
+    "robots/panda/robot.xml": "67f62e98681d2ae0d5c50352105492b0041bcc9b9502e83fed02823195338c90",
+    "grippers/meshes/panda_gripper/hand.stl": "94493e94f30fe940f2c8ca2f155c3bbe67bbff406d3edf5e261670d2f0f6e2ed",
+    "grippers/meshes/panda_gripper/finger.stl": "2d07a740392f3b9b0816f65d64fff9927d3d57c897870fc4b6ff9c56fff3a0c8"
+  }
+}

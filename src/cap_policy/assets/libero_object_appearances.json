@@ -1,0 +1,683 @@
+{
+  "alphabet_soup": {
+    "name_zh": "字母汤罐头",
+    "aliases": [
+      "alphabet soup",
+      "alphabet soup can",
+      "字母汤",
+      "汤罐头"
+    ],
+    "appearance_zh": "圆柱形罐头，罐身标签以蓝色和黄橙色为主要彩色区域，顶底为圆形。",
+    "appearance_en": "A cylindrical soup can with blue and yellow-orange areas on the printed label and round ends.",
+    "segmentation_prompt_en": "Please segment the cylindrical alphabet soup can with the blue and yellow-orange label.",
+    "confusions_zh": "容易与 tomato_sauce 混淆；先比较蓝黄标签与红绿标签。字母汤在这里指罐装食品，不能按一碗汤来找。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "cream_cheese": {
+    "name_zh": "奶油奶酪盒",
+    "aliases": [
+      "cream cheese",
+      "cream cheese box",
+      "奶油奶酪",
+      "奶酪盒"
+    ],
+    "appearance_zh": "扁长方形纸盒，包装以蓝色和白色/浅色区域为特征。",
+    "appearance_en": "A low rectangular cream cheese carton with blue and white or pale printed packaging.",
+    "segmentation_prompt_en": "Please segment the low rectangular cream cheese box with blue and white packaging.",
+    "confusions_zh": "与 butter、chocolate_pudding 同为盒装食品，不能只用 box；应结合蓝白配色与盒形。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "salad_dressing": {
+    "name_zh": "沙拉酱瓶",
+    "aliases": [
+      "salad dressing",
+      "salad dressing bottle",
+      "沙拉酱"
+    ],
+    "appearance_zh": "细长瓶装调味品，瓶身整体较深，带浅色及绿色标签区域，顶部收窄。",
+    "appearance_en": "A tall, narrow dressing bottle with a dark body and pale and green label areas.",
+    "segmentation_prompt_en": "Please segment the tall salad dressing bottle with a dark body and a green-and-pale label.",
+    "confusions_zh": "与 bbq_sauce、ketchup 都是瓶装调味品；与 new_salad_dressing 的外观尤其接近，不能仅凭名字区分。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "bbq_sauce": {
+    "name_zh": "烧烤酱瓶",
+    "aliases": [
+      "bbq sauce",
+      "barbecue sauce",
+      "barbecue sauce bottle",
+      "烧烤酱"
+    ],
+    "appearance_zh": "瓶装调味品，主要呈深红棕色，带印刷标签；颜色较 ketchup 更暗。",
+    "appearance_en": "A sauce bottle dominated by dark reddish-brown colors with a printed label.",
+    "segmentation_prompt_en": "Please segment the dark reddish-brown barbecue sauce bottle.",
+    "confusions_zh": "与 ketchup、salad_dressing 混淆时应结合瓶形和标签，不能只凭深浅推断类别。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "ketchup": {
+    "name_zh": "番茄沙司瓶",
+    "aliases": [
+      "ketchup",
+      "ketchup bottle",
+      "番茄沙司",
+      "番茄酱瓶"
+    ],
+    "appearance_zh": "红色至橙红色的调味酱瓶，顶部收窄，带浅色标签区域。",
+    "appearance_en": "A red to orange-red condiment bottle with a narrowed top and pale label areas.",
+    "segmentation_prompt_en": "Please segment the red-orange ketchup bottle with a narrowed top.",
+    "confusions_zh": "ketchup 是瓶装；tomato_sauce 是圆柱罐装。中文都可能被叫作番茄酱，应优先区分容器。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "tomato_sauce": {
+    "name_zh": "番茄酱罐头",
+    "aliases": [
+      "tomato sauce",
+      "tomato sauce can",
+      "番茄酱罐头",
+      "番茄罐头"
+    ],
+    "appearance_zh": "圆柱形食品罐，标签带明显红色与绿色区域，顶底为圆形。",
+    "appearance_en": "A cylindrical food can with red and green areas on the label and round ends.",
+    "segmentation_prompt_en": "Please segment the cylindrical tomato sauce can with the red and green label.",
+    "confusions_zh": "与 alphabet_soup 比较标签颜色；与 ketchup 比较罐头和瓶子的几何形状。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "butter": {
+    "name_zh": "黄油盒",
+    "aliases": [
+      "butter",
+      "butter box",
+      "黄油",
+      "黄油盒"
+    ],
+    "appearance_zh": "矮长方形食品盒，包装带红色与黄橙/棕黄色区域。",
+    "appearance_en": "A low rectangular butter box with red and yellow-orange or golden-brown printed areas.",
+    "segmentation_prompt_en": "Please segment the low rectangular butter box with red and yellow-orange packaging.",
+    "confusions_zh": "与蓝白色 cream_cheese 盒和深棕蓝色 chocolate_pudding 盒比较。黄油名称不意味着看到裸露的黄色黄油块。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "milk": {
+    "name_zh": "牛奶纸盒",
+    "aliases": [
+      "milk",
+      "milk carton",
+      "牛奶",
+      "牛奶盒"
+    ],
+    "appearance_zh": "饮品纸盒包装，包含红色、浅色和蓝色印刷区域；顶部有折角轮廓。",
+    "appearance_en": "A folded-top milk carton with red, pale, and blue printed areas.",
+    "segmentation_prompt_en": "Please segment the folded-top milk carton with red, pale, and blue packaging.",
+    "confusions_zh": "与 orange_juice 同为饮品纸盒；要结合红蓝配色与橙黄配色，不能只按 carton 检索。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "chocolate_pudding": {
+    "name_zh": "巧克力布丁盒",
+    "aliases": [
+      "chocolate pudding",
+      "chocolate pudding box",
+      "巧克力布丁",
+      "布丁盒"
+    ],
+    "appearance_zh": "小长方形盒装食品，包装带深棕色和蓝色区域。",
+    "appearance_en": "A small rectangular pudding box with dark brown and blue printed areas.",
+    "segmentation_prompt_en": "Please segment the small rectangular chocolate pudding box with dark brown and blue packaging.",
+    "confusions_zh": "不是盛在碗里的布丁；与 cream_cheese 的蓝白包装及 butter 的红黄包装比较。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "orange_juice": {
+    "name_zh": "橙汁纸盒",
+    "aliases": [
+      "orange juice",
+      "orange juice carton",
+      "橙汁",
+      "橙汁盒"
+    ],
+    "appearance_zh": "饮品纸盒包装，主要为橙黄及棕黄色区域，顶部有折角轮廓。",
+    "appearance_en": "A folded-top juice carton dominated by orange, yellow, and golden-brown printed areas.",
+    "segmentation_prompt_en": "Please segment the folded-top orange juice carton with orange-yellow packaging.",
+    "confusions_zh": "与 milk 的纸盒形状接近，应同时比较包装颜色；不能把所有橙色物体都认作橙汁。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "akita_black_bowl": {
+    "name_zh": "黑色碗",
+    "aliases": [
+      "black bowl",
+      "akita black bowl",
+      "bowl",
+      "黑碗",
+      "碗"
+    ],
+    "appearance_zh": "圆形敞口碗，具有弧形碗壁和圆形碗沿；该资产类别名为黑碗，渲染高光可能呈灰白色。",
+    "appearance_en": "An open round bowl with curved walls and a circular rim; this asset is named the black bowl, although highlights may appear gray.",
+    "segmentation_prompt_en": "Please segment the black bowl with an open round top and curved walls.",
+    "confusions_zh": "与 white_bowl、白色 ramekin 区别；多个黑碗实例仍需依赖当前画面的空间关系区分。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "basin_faucet": {
+    "name_zh": "水盆龙头组件",
+    "aliases": [
+      "basin faucet",
+      "sink faucet",
+      "水盆",
+      "水龙头"
+    ],
+    "appearance_zh": "白色为主的水盆与龙头组件，包含盆体和上方的龙头结构。",
+    "appearance_en": "A predominantly white basin-and-faucet assembly with a basin and a raised tap structure.",
+    "segmentation_prompt_en": "Please segment the white basin-and-faucet assembly.",
+    "confusions_zh": "与独立 faucet 以及白色收纳盒比较整体结构；组件中的活动部件需要另行定位。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "basket": {
+    "name_zh": "篮筐",
+    "aliases": [
+      "basket",
+      "woven basket",
+      "篮筐",
+      "篮子"
+    ],
+    "appearance_zh": "浅米色篮筐，具有长方形开口和带编织/网格纹理的外壁。",
+    "appearance_en": "A pale beige basket with a rectangular opening and woven or mesh-like wall texture.",
+    "segmentation_prompt_en": "Please segment the pale beige basket with an open rectangular top.",
+    "confusions_zh": "与 white_storage_box、wooden_tray 区别；篮筐边框不等于可安全放置的内部区域。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "black_book": {
+    "name_zh": "黑色书",
+    "aliases": [
+      "black book",
+      "book",
+      "黑书",
+      "书"
+    ],
+    "appearance_zh": "扁长方体书本，封面主要为黑色，书页/边缘呈灰白色。",
+    "appearance_en": "A flat rectangular book with a predominantly black cover and pale page edges.",
+    "segmentation_prompt_en": "Please segment the rectangular book with the black cover.",
+    "confusions_zh": "与 yellow_book 比较封面颜色；同色多本书仍要结合当前空间关系。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "bowl_drainer": {
+    "name_zh": "碗碟沥水架",
+    "aliases": [
+      "bowl drainer",
+      "dish drainer",
+      "沥水架"
+    ],
+    "appearance_zh": "白色为主的敞口碗碟收纳/沥水结构，具有外框和内部支撑。",
+    "appearance_en": "A predominantly white open dish-draining structure with an outer frame and internal supports.",
+    "segmentation_prompt_en": "Please segment the white open dish drainer.",
+    "confusions_zh": "与 rack、white_storage_box 比较支撑结构和容器壁，名称不能确定当前是否装有碗。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "chefmate8_frypan": {
+    "name_zh": "平底煎锅",
+    "aliases": [
+      "chefmate_8_frypan",
+      "frypan",
+      "frying pan",
+      "pan",
+      "煎锅",
+      "平底锅"
+    ],
+    "appearance_zh": "深灰至黑色的圆形浅锅，带明显伸出的长柄。",
+    "appearance_en": "A dark gray to black shallow round frying pan with a projecting long handle.",
+    "segmentation_prompt_en": "Please segment the dark round frying pan with the long handle.",
+    "confusions_zh": "与黑碗主要按浅锅轮廓和长柄区别；资产文件名和注册类别的数字下划线写法不同。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "cookies": {
+    "name_zh": "饼干盒",
+    "aliases": [
+      "cookies",
+      "cookie box",
+      "cookies box",
+      "饼干",
+      "饼干盒"
+    ],
+    "appearance_zh": "长方形食品盒，带红色和棕黄色的印刷包装。",
+    "appearance_en": "A rectangular cookie box with red and golden-brown printed packaging.",
+    "segmentation_prompt_en": "Please segment the rectangular cookie box with red and golden-brown packaging.",
+    "confusions_zh": "与其他食品纸盒一起出现时，应比较整体盒形与标签；不是散落在桌面的饼干。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "desk_caddy": {
+    "name_zh": "桌面分格收纳盒",
+    "aliases": [
+      "desk caddy",
+      "caddy",
+      "桌面收纳盒",
+      "笔筒"
+    ],
+    "appearance_zh": "深红棕色桌面收纳结构，顶部敞开并带多个分隔空间。",
+    "appearance_en": "A dark reddish-brown desktop organizer with open compartments.",
+    "segmentation_prompt_en": "Please segment the dark reddish-brown desktop organizer with open compartments.",
+    "confusions_zh": "分割整个 caddy 与定位某一 compartment 是不同操作，后者需要当前视角判断。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "dining_set_group": {
+    "name_zh": "餐具组合",
+    "aliases": [
+      "dining set group",
+      "dining set",
+      "餐具组合",
+      "餐具"
+    ],
+    "appearance_zh": "多个灰银色餐具部件组成的组合资产，具有细长的部件轮廓。",
+    "appearance_en": "A grouped dining-utensil asset containing several slender gray-silver components.",
+    "segmentation_prompt_en": "Please segment the group of gray-silver dining utensils.",
+    "confusions_zh": "这是组合资产；单个叉、匙等部件的类别和可抓取区域需结合参考图再确认。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "faucet": {
+    "name_zh": "独立水龙头",
+    "aliases": [
+      "faucet",
+      "tap",
+      "水龙头"
+    ],
+    "appearance_zh": "灰银色为主的水龙头组件，带红色控制部件。",
+    "appearance_en": "A predominantly gray-silver faucet assembly with a red control component.",
+    "segmentation_prompt_en": "Please segment the gray-silver faucet with the red control component.",
+    "confusions_zh": "与 basin_faucet 比较是否包含完整盆体；开关状态不能由静态参考图推断。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "flat_stove": {
+    "name_zh": "平面炉灶",
+    "aliases": [
+      "flat stove",
+      "stove",
+      "炉灶",
+      "灶台"
+    ],
+    "appearance_zh": "低矮灰黑色炉灶，具有平面底座、加热区域和控制部件。",
+    "appearance_en": "A low gray-black stove with a flat base, heating area, and controls.",
+    "segmentation_prompt_en": "Please segment the low gray-black tabletop stove.",
+    "confusions_zh": "定位炉灶、炉面放置区和旋钮需要不同区域；不能由参考图判断当前开关状态。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "glazed_rim_porcelain_ramekin": {
+    "name_zh": "白色陶瓷小烤盅",
+    "aliases": [
+      "ramekin",
+      "glazed rim porcelain ramekin",
+      "小烤盅",
+      "陶瓷盅"
+    ],
+    "appearance_zh": "白色为主的小型圆形敞口陶瓷容器，壁较直，碗沿明显。",
+    "appearance_en": "A small white open round ceramic ramekin with relatively straight walls and a defined rim.",
+    "segmentation_prompt_en": "Please segment the small white ceramic ramekin with the round open top.",
+    "confusions_zh": "与 white_bowl 按直壁轮廓和尺寸感区分，不能仅靠 white bowl 这个宽泛描述。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "macaroni_and_cheese": {
+    "name_zh": "奶酪通心粉盒",
+    "aliases": [
+      "macaroni and cheese",
+      "mac and cheese",
+      "奶酪通心粉"
+    ],
+    "appearance_zh": "长方形食品盒，包装主要为橙黄和棕黄色，带红色印刷区域。",
+    "appearance_en": "A rectangular food box dominated by orange-yellow and golden-brown packaging with red printed areas.",
+    "segmentation_prompt_en": "Please segment the orange-yellow rectangular macaroni and cheese box.",
+    "confusions_zh": "与 orange_juice 按食品盒与饮品盒的顶部形状区分；与 butter 比较长宽比例。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "microwave": {
+    "name_zh": "微波炉",
+    "aliases": [
+      "microwave",
+      "microwave oven",
+      "微波炉"
+    ],
+    "appearance_zh": "深灰色长方体微波炉，正面为深色炉门及控制区域。",
+    "appearance_en": "A dark gray rectangular microwave oven with a dark front door and control area.",
+    "segmentation_prompt_en": "Please segment the dark gray rectangular microwave oven.",
+    "confusions_zh": "整机、门和把手不是同一分割目标；门是否打开需查看当前图像。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "moka_pot": {
+    "name_zh": "摩卡壶",
+    "aliases": [
+      "moka pot",
+      "coffee pot",
+      "摩卡壶",
+      "咖啡壶"
+    ],
+    "appearance_zh": "银白/灰色摩卡壶，具有上下壶体、突出的壶嘴和深色把手。",
+    "appearance_en": "A silver-white or gray moka pot with upper and lower chambers, a projecting spout, and a dark handle.",
+    "segmentation_prompt_en": "Please segment the silver-gray moka pot with the spout and dark handle.",
+    "confusions_zh": "与杯子按双段壶身、壶嘴和把手区分；多个摩卡壶需要进一步匹配空间关系。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "new_salad_dressing": {
+    "name_zh": "沙拉酱瓶变体",
+    "aliases": [
+      "new salad dressing",
+      "salad dressing variant",
+      "沙拉酱变体"
+    ],
+    "appearance_zh": "深色细长瓶装调味品，带浅色和绿色标签区域，与 salad_dressing 外观非常接近。",
+    "appearance_en": "A dark narrow dressing bottle with pale and green label areas, visually very similar to salad_dressing.",
+    "segmentation_prompt_en": "Please segment the dark salad dressing bottle with the pale and green label.",
+    "confusions_zh": "不承诺与 salad_dressing 可从 RGB 区分；该资产 ID 也不能由视觉模型凭空读出。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "plate": {
+    "name_zh": "盘子",
+    "aliases": [
+      "plate",
+      "dish",
+      "盘子",
+      "餐盘"
+    ],
+    "appearance_zh": "浅色圆形浅盘，部分可见表面带红色装饰区域。",
+    "appearance_en": "A pale shallow circular plate with red decorative areas on parts of the visible surface.",
+    "segmentation_prompt_en": "Please segment the pale round shallow plate.",
+    "confusions_zh": "与碗按深浅和轮廓区分；盘面与盘沿要分别考虑可放置区域。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "popcorn": {
+    "name_zh": "爆米花盒",
+    "aliases": [
+      "popcorn",
+      "popcorn box",
+      "爆米花",
+      "爆米花盒"
+    ],
+    "appearance_zh": "长方形食品盒，包装带蓝色和黄褐色印刷区域。",
+    "appearance_en": "A rectangular food box with blue and yellow-brown printed areas.",
+    "segmentation_prompt_en": "Please segment the rectangular popcorn box with blue and yellow-brown packaging.",
+    "confusions_zh": "这是包装盒而非散装爆米花；与其他蓝色纸盒比较形状和印刷图案。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "porcelain_mug": {
+    "name_zh": "白色瓷杯",
+    "aliases": [
+      "porcelain mug",
+      "white mug",
+      "白杯",
+      "白色杯子"
+    ],
+    "appearance_zh": "白色为主的敞口瓷杯，具有杯把和圆形杯口。",
+    "appearance_en": "A predominantly white open porcelain mug with a handle and a round rim.",
+    "segmentation_prompt_en": "Please segment the white porcelain mug with the handle.",
+    "confusions_zh": "与 white_yellow_mug 按是否带黄色区域区分；杯把可能因视角被遮挡。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "rack": {
+    "name_zh": "置物架",
+    "aliases": [
+      "simple_rack",
+      "simple rack",
+      "rack",
+      "置物架",
+      "金属架"
+    ],
+    "appearance_zh": "灰白/银色的开放式架体，主要由支撑和杆状结构组成。",
+    "appearance_en": "An open gray-white or silver rack composed of supports and bar-like structures.",
+    "segmentation_prompt_en": "Please segment the open silver-gray rack.",
+    "confusions_zh": "与 wine_rack、bowl_drainer 区分；注册类别 rack 对应资产目录 simple_rack。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "red_coffee_mug": {
+    "name_zh": "红色咖啡杯",
+    "aliases": [
+      "red coffee mug",
+      "red mug",
+      "红杯",
+      "红色杯子"
+    ],
+    "appearance_zh": "红色为主的敞口咖啡杯，带杯把，内壁/高光区域较浅。",
+    "appearance_en": "A predominantly red open coffee mug with a handle and paler interior or highlighted areas.",
+    "segmentation_prompt_en": "Please segment the red coffee mug with the handle.",
+    "confusions_zh": "不要把红色食品瓶当作杯子；同时检查敞口、杯壁和杯把。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "short_cabinet": {
+    "name_zh": "矮抽屉柜",
+    "aliases": [
+      "short cabinet",
+      "cabinet",
+      "矮柜",
+      "抽屉柜"
+    ],
+    "appearance_zh": "深棕至近黑色的矮柜，正面具有抽屉和把手结构。",
+    "appearance_en": "A low dark-brown to near-black cabinet with front drawer and handle structures.",
+    "segmentation_prompt_en": "Please segment the low dark-brown drawer cabinet.",
+    "confusions_zh": "与 wooden_cabinet 比较整体外形和抽屉结构；当前抽屉状态需要在线观察。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "short_fridge": {
+    "name_zh": "小冰箱",
+    "aliases": [
+      "short fridge",
+      "fridge",
+      "refrigerator",
+      "小冰箱",
+      "冰箱"
+    ],
+    "appearance_zh": "灰色长方体小冰箱，具有柜门和门把手结构。",
+    "appearance_en": "A small gray rectangular refrigerator with a front door and handle structure.",
+    "segmentation_prompt_en": "Please segment the small gray refrigerator.",
+    "confusions_zh": "与 microwave、灰色柜体按门形和整体比例比较；开关门状态不能查静态资料库得出。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "slide_cabinet": {
+    "name_zh": "滑门柜",
+    "aliases": [
+      "slide cabinet",
+      "sliding cabinet",
+      "滑门柜"
+    ],
+    "appearance_zh": "蓝灰色为主的柜体，带滑动门板结构。",
+    "appearance_en": "A predominantly blue-gray cabinet with a sliding door-panel structure.",
+    "segmentation_prompt_en": "Please segment the blue-gray sliding-door cabinet.",
+    "confusions_zh": "需要操作门板时应另定位活动部件，不把整柜分割框当作抓取点。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "white_bowl": {
+    "name_zh": "白色碗",
+    "aliases": [
+      "white bowl",
+      "白碗",
+      "白色碗"
+    ],
+    "appearance_zh": "白色/浅灰色的圆形敞口碗，具有弧形碗壁。",
+    "appearance_en": "A white or light-gray open round bowl with curved walls.",
+    "segmentation_prompt_en": "Please segment the white round bowl with curved walls.",
+    "confusions_zh": "与 ramekin 比较弧形碗壁与较直的容器壁；与黑碗比较外壁而非局部高光。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "white_cabinet": {
+    "name_zh": "白色柜子",
+    "aliases": [
+      "white cabinet",
+      "白柜",
+      "白色柜子"
+    ],
+    "appearance_zh": "白色/浅灰色长方体柜子，正面带柜门或抽屉及把手结构。",
+    "appearance_en": "A white or light-gray rectangular cabinet with front panels and handle structures.",
+    "segmentation_prompt_en": "Please segment the white rectangular cabinet.",
+    "confusions_zh": "仅靠柜子的名称不能推断活动部件位置；需结合参考图和当前画面辨认。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "white_storage_box": {
+    "name_zh": "白色收纳盒",
+    "aliases": [
+      "white storage box",
+      "storage box",
+      "白色收纳盒"
+    ],
+    "appearance_zh": "白色长方形敞口收纳盒，具有较高的四周盒壁。",
+    "appearance_en": "A white rectangular open storage box with raised surrounding walls.",
+    "segmentation_prompt_en": "Please segment the white rectangular open storage box.",
+    "confusions_zh": "与浅色 basket 比较实心盒壁与编织纹理，与 wooden_tray 比较颜色和边壁高度。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "white_yellow_mug": {
+    "name_zh": "黄白色杯子",
+    "aliases": [
+      "white yellow mug",
+      "yellow and white mug",
+      "黄白杯",
+      "黄白色杯子"
+    ],
+    "appearance_zh": "白色与黄色/黄褐色相间的敞口杯，带杯把。",
+    "appearance_en": "An open mug with white and yellow or golden-brown areas and a handle.",
+    "segmentation_prompt_en": "Please segment the yellow-and-white mug with the handle.",
+    "confusions_zh": "与 porcelain_mug 比较黄色区域；黄色部分可能在背面或被遮挡。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "window": {
+    "name_zh": "窗户",
+    "aliases": [
+      "window",
+      "窗户",
+      "窗框"
+    ],
+    "appearance_zh": "红棕色为主的窗框组件，具有框架和内部窗扇结构。",
+    "appearance_en": "A predominantly reddish-brown window-frame assembly with an inner window-panel structure.",
+    "segmentation_prompt_en": "Please segment the reddish-brown window assembly.",
+    "confusions_zh": "窗框、窗扇和把手是不同区域；开启程度需要当前画面。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "wine_bottle": {
+    "name_zh": "葡萄酒瓶",
+    "aliases": [
+      "wine bottle",
+      "酒瓶",
+      "葡萄酒瓶"
+    ],
+    "appearance_zh": "深色细长酒瓶，具有明显的细瓶颈和浅色标签。",
+    "appearance_en": "A dark elongated wine bottle with a distinct narrow neck and a pale label.",
+    "segmentation_prompt_en": "Please segment the dark wine bottle with the narrow neck and pale label.",
+    "confusions_zh": "与调味酱瓶比较较长的瓶颈与酒瓶轮廓，不能只依赖 dark bottle。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "wine_rack": {
+    "name_zh": "葡萄酒架",
+    "aliases": [
+      "wine rack",
+      "酒架",
+      "葡萄酒架"
+    ],
+    "appearance_zh": "棕色木质酒架，具有支撑框架和容纳酒瓶的开放结构。",
+    "appearance_en": "A brown wooden wine rack with a supporting frame and open bottle-holding structure.",
+    "segmentation_prompt_en": "Please segment the brown wooden wine rack.",
+    "confusions_zh": "酒架与酒瓶要分别分割；参考模型不决定当前是否放有酒瓶。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "wooden_cabinet": {
+    "name_zh": "木质抽屉柜",
+    "aliases": [
+      "wooden cabinet",
+      "wooden drawer cabinet",
+      "木柜",
+      "木质抽屉柜"
+    ],
+    "appearance_zh": "深棕色木纹柜体，正面具有上下排列的抽屉和把手。",
+    "appearance_en": "A dark-brown wood-textured cabinet with vertically arranged front drawers and handles.",
+    "segmentation_prompt_en": "Please segment the dark-brown wooden drawer cabinet.",
+    "confusions_zh": "需区分整柜、某层抽屉、抽屉把手与内部空间；这些不能共用一个粗分割结果。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "wooden_shelf": {
+    "name_zh": "木质置物架",
+    "aliases": [
+      "wooden shelf",
+      "木架",
+      "木质置物架"
+    ],
+    "appearance_zh": "深棕色木纹开放式置物架，具有水平层板和侧向支撑。",
+    "appearance_en": "A dark-brown wood-textured open shelf with horizontal boards and side supports.",
+    "segmentation_prompt_en": "Please segment the dark-brown wooden open shelf.",
+    "confusions_zh": "与 wooden_two_layer_shelf、wooden_cabinet 比较层板和封闭面，放置区域需从当前图像确定。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "wooden_tray": {
+    "name_zh": "木托盘",
+    "aliases": [
+      "wooden tray",
+      "tray",
+      "木托盘",
+      "托盘"
+    ],
+    "appearance_zh": "浅棕色木质长方形浅托盘，边缘带低矮围挡。",
+    "appearance_en": "A light-brown wooden shallow rectangular tray with a low raised rim.",
+    "segmentation_prompt_en": "Please segment the light-brown shallow rectangular wooden tray.",
+    "confusions_zh": "与 basket 和 white_storage_box 按材质纹理、颜色和围挡高度区分。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "wooden_two_layer_shelf": {
+    "name_zh": "双层木架",
+    "aliases": [
+      "wooden two layer shelf",
+      "two layer shelf",
+      "双层木架"
+    ],
+    "appearance_zh": "深棕色木纹开放式架体，具有上下两层的置物结构。",
+    "appearance_en": "A dark-brown wood-textured open shelf with two vertically separated levels.",
+    "segmentation_prompt_en": "Please segment the dark-brown two-level wooden shelf.",
+    "confusions_zh": "与 wooden_shelf 比较层板布局；指定某层需要单独区域定位。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  },
+  "yellow_book": {
+    "name_zh": "黄色书",
+    "aliases": [
+      "yellow book",
+      "book",
+      "黄书",
+      "黄色封面书"
+    ],
+    "appearance_zh": "扁长方体书本，封面呈黄褐/米黄色，书页边缘较浅。",
+    "appearance_en": "A flat rectangular book with a yellow-brown or beige cover and paler page edges.",
+    "segmentation_prompt_en": "Please segment the rectangular book with the yellow-beige cover.",
+    "confusions_zh": "与 black_book 按封面颜色区分；暖色光照可能改变黄色观感。",
+    "review_status": "draft_requires_human_visual_review",
+    "prompt_validation": "not_evaluated"
+  }
+}

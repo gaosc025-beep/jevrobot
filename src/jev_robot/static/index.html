@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jev Robot · Waypoint 分层</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon.png">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/model-costs.js" defer></script>
+  <script src="/static/waypoint-history.js" defer></script>
+  <script src="/static/task-history-search.js" defer></script>
+  <script src="/static/showcase.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/text">Jev <span>Robot</span></a>
+    <span id="mode-title" class="muted">Waypoint 分层</span>
+    <a href="#success-gallery" id="show-examples" class="text-link">成功案例</a>
+    <div id="connection" class="connection">连接中</div>
+  </header>
+  <main class="workspace">
+    <aside class="task-panel">
+      <h1>机器人任务</h1>
+      <form id="task-form">
+        <div id="gpt-source-fields">
+          <label for="gpt-source">GPT API 来源</label>
+          <select id="gpt-source" aria-describedby="gpt-source-status" disabled>
+            <option value="relay">中转站 API</option>
+            <option value="openai">OpenAI 官方 API</option>
+          </select>
+          <p id="gpt-source-status" class="mode-note" role="status">正在读取 GPT 配置</p>
+        </div>
+        <div id="waypoint-source-fields">
+          <label class="truth-toggle" for="use-simulator-truth">
+            <input id="use-simulator-truth" type="checkbox">
+            <span class="run-source-icon" data-source="truth" title="使用模拟器真值" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="/static/run-source-icons.svg#truth"></use></svg></span>
+            <span>使用模拟器真值</span>
+          </label>
+          <span id="waypoint-source-label" class="muted">视觉 + 深度 + 编码器</span>
+        </div>
+        <fieldset id="legacy-task-fields">
+        <label for="dataset">数据集</label><select id="dataset" required></select>
+        <label for="suite">任务集</label><select id="suite"></select>
+        <label for="search">查找任务</label><input id="search" type="search" autocomplete="off">
+        <label for="task">任务 <span id="task-count" class="muted"></span></label>
+        <select id="task" size="6" required></select>
+        <label for="instruction">任务指令</label><textarea id="instruction" rows="3" maxlength="2000" required></textarea>
+        <div class="form-row">
+          <div><label for="seed">随机种子</label><input id="seed" type="number" min="0" max="2147483647" value="7" required></div>
+          <div><label for="initial">初始状态</label><input id="initial" type="number" min="0" value="0" disabled></div>
+        </div>
+        <div class="form-row">
+          <div><label for="budget">最多 Jev 请求</label><input id="budget" type="number" min="2" step="1" value="300" required></div>
+          <div><label for="decisions">可执行轮数</label><input id="decisions" type="number" value="150" readonly></div>
+        </div>
+        <details>
+          <summary>决策参数</summary>
+          <label for="gpt-model">GPT 模型版本</label><select id="gpt-model" required></select>
+          <label for="gpt-effort">GPT 推理强度</label><select id="gpt-effort" required></select>
+          <label for="gpt-budget">最多 GPT 请求</label><input id="gpt-budget" type="number" min="2" max="512" value="30" required>
+          <label for="waypoint-reobservations">最多只读补测</label><input id="waypoint-reobservations" type="number" min="0" max="20" value="10">
+          <label for="waypoint-physics">最多物理时间 · s</label><input id="waypoint-physics" type="number" min="1" max="600" value="360" required>
+        </details>
+        </fieldset>
+        <div class="actions"><button id="preview" type="button" class="secondary" aria-describedby="run-limit-message">预览场景</button><button id="start" type="submit" class="primary" aria-describedby="run-limit-message">执行任务</button></div>
+        <p id="run-limit-message" class="mode-note" role="status" hidden></p>
+      </form>
+      <div id="error" role="alert" hidden></div>
+      <section class="active-panel" aria-labelledby="active-title">
+        <div class="section-heading"><h2 id="active-title">正在运行</h2><span id="active-count" class="muted" role="status"></span></div>
+        <div id="active-runs"></div>
+      </section>
+    </aside>
+    <section class="execution-panel" data-no-selection>
+      <div class="section-heading"><div><div id="run-dataset" class="eyebrow">现场</div><h2 id="run-title">未选择运行</h2></div><div class="run-actions"><button id="stop" class="danger" hidden disabled>停止任务</button><button id="resume-run" class="secondary" type="button" aria-describedby="resume-status" disabled>继续任务</button></div></div>
+      <p id="resume-status" class="muted" hidden></p>
+      <section id="success-gallery" aria-labelledby="example-title">
+        <div class="example-heading"><h2 id="example-title">成功案例</h2><span id="example-suite"></span></div>
+        <nav id="example-list" aria-label="实验录像"></nav>
+        <h3 id="example-task"></h3><p id="example-description"></p>
+        <video id="example-video" autoplay muted playsinline controls preload="metadata" aria-labelledby="example-task"></video>
+        <div class="example-heading"><h3>Waypoint 关键帧</h3><span class="example-legend">橙色为过程点，绿色为终点</span></div>
+        <nav id="example-steps" aria-label="录像中的 Waypoint"></nav>
+        <div id="example-frames" class="waypoint-observations"></div>
+        <p id="example-error" role="status" hidden></p>
+      </section>
+      <div class="camera-toolbar"><span id="run-status" class="status">待运行</span><span id="run-control-mode" class="muted"></span><span id="frame-size" class="muted"></span><a id="video" class="text-link" hidden target="_blank" rel="noopener">完整录像</a></div>
+      <div class="camera-view"><img id="camera" alt="机器人当前仿真画面" hidden><div id="camera-empty">暂无画面</div></div>
+      <div class="metrics">
+        <div><span id="calls-label">Jev 请求</span><strong id="calls">0</strong></div>
+        <div class="token-usage"><span id="usage-label">输入 Token</span><strong id="usage">0</strong><span>输出 Token</span><strong id="output-usage">0</strong></div>
+        <div class="model-costs"><div class="cost-heading"><span>估算总费用 · USD</span><button id="model-price-open" type="button" class="text-command">设置单价</button></div><strong id="total-cost">待估算</strong><span id="cost-status" hidden>用量不完整</span><div id="gpt-cost-row" class="model-cost-row"><span id="gpt-cost-model">GPT</span><span id="gpt-cost">待估算</span></div><div id="jev-cost-row" class="model-cost-row"><span id="jev-cost-model">Jev</span><span id="jev-cost">待估算</span></div></div>
+        <div><span id="executed-label">已执行动作</span><strong id="executed">0</strong></div>
+        <div><span>官方评测</span><strong id="evaluation">未评测</strong></div>
+      </div>
+      <section id="state-panel" class="decision-summary"><div class="section-heading"><h2 id="state-title">本地状态</h2><span id="state-source" class="muted">仿真几何与接触</span></div><dl id="state-facts" class="perception-facts"></dl><details id="model-state-details"><summary>实际发送给 Jev 的 state</summary><pre id="model-state">暂无请求</pre></details></section>
+      <details id="robot-state-panel" class="control-panel collapsible-panel" hidden>
+        <summary class="section-heading"><h2>机器人当前状态</h2><span id="robot-state-source" class="muted"></span><span class="waypoint-record-chevron" aria-hidden="true">&gt;</span></summary>
+        <dl id="robot-state-facts" class="perception-facts"></dl>
+      </details>
+      <section id="input-image-panel" class="control-panel" hidden>
+        <div class="section-heading"><h2>Jev 输入帧</h2><a id="input-image-download" class="text-link" target="_blank" rel="noopener">原始输入 JPEG</a></div>
+        <p id="input-image-meta" class="muted"></p>
+        <img id="input-image" alt="本轮实际发送给 Jev 的 RGB 与米制深度图板">
+      </section>
+      <section id="waypoint-panel" class="control-panel" hidden>
+        <div class="section-heading"><h2>Waypoint 记录</h2><strong id="waypoint-status">待规划</strong></div>
+        <p id="waypoint-command"></p>
+        <p id="waypoint-observation-legend" class="muted waypoint-observation-legend" hidden>观察图像 · 橙色半透明点：过程点 · 绿色半透明点：终点</p>
+        <div id="waypoint-observations" class="waypoint-observations" aria-label="Waypoint 观察图像"></div>
+        <dl id="waypoint-facts" class="perception-facts"></dl>
+        <div id="waypoint-records" class="waypoint-records"></div>
+        <details><summary>异常与复核记录</summary><div id="waypoint-timeline"></div></details>
+        <details><summary>运行配置与模型用量</summary><dl id="waypoint-config" class="perception-facts"></dl></details>
+      </section>
+      <section class="control-panel">
+        <div class="section-heading"><h2>动作决策</h2><span id="control-round" class="muted">尚未开始</span></div>
+        <div class="control-current"><strong id="control-action">待选择</strong></div>
+        <div class="control-history"><table class="control-table"><thead><tr><th>轮次</th><th>Jev 选择</th><th>目标 XYZ · m</th><th>旋转 · rad</th><th>实际反馈</th></tr></thead><tbody id="control-rows"></tbody></table></div>
+      </section>
+      <div id="result" role="status" hidden></div>
+      <details id="trace-panel" class="control-panel collapsible-panel">
+        <summary class="section-heading"><h2>请求与执行记录</h2><span class="waypoint-record-chevron" aria-hidden="true">&gt;</span></summary>
+        <a id="report-download" class="text-link" hidden>运行报告</a>
+        <div id="trace" class="trace"><div class="empty">暂无记录</div></div>
+      </details>
+    </section>
+    <aside class="history-panel" aria-labelledby="history-title">
+      <div class="section-heading"><h2 id="history-title" tabindex="-1">运行历史</h2><span id="history-count" class="muted" role="status">0</span></div>
+      <input id="history-search" class="history-search" type="search" aria-label="按任务指令搜索历史" aria-controls="history" placeholder="搜索任务指令" maxlength="2000" hidden>
+      <select id="history-status-filter" class="history-status-filter" aria-label="按运行状态筛选历史" aria-controls="history">
+        <option value="all">全部状态</option>
+        <option value="failed">失败</option>
+        <option value="succeeded">成功</option>
+        <option value="cancelled">已停止</option>
+        <option value="interrupted">已中断</option>
+        <option value="infra_failed">环境错误</option>
+        <option value="active">进行中</option>
+        <option value="preview_ready">场景就绪</option>
+      </select>
+      <p id="history-empty" class="muted" hidden></p>
+      <p id="history-feedback" class="muted" role="status"></p>
+      <div id="history"></div>
+    </aside>
+  </main>
+  <dialog id="model-price-dialog"><form id="model-price-form"><h2>参考单价 · USD / 百万 Token</h2>
+    <fieldset id="gpt-price-fields"><legend id="gpt-price-model">GPT</legend><div class="price-inputs"><div><label for="gpt-price-input">输入</label><input id="gpt-price-input" type="number" min="0" step="any"></div><div><label for="gpt-price-cached">缓存输入</label><input id="gpt-price-cached" type="number" min="0" step="any"></div><div><label for="gpt-price-output">输出</label><input id="gpt-price-output" type="number" min="0" step="any"></div></div></fieldset>
+    <fieldset id="jev-price-fields"><legend id="jev-price-model">Jev</legend><div class="price-inputs"><div><label for="jev-price-input">输入</label><input id="jev-price-input" type="number" min="0" step="any"></div><div><label for="jev-price-cached">缓存输入</label><input id="jev-price-cached" type="number" min="0" step="any"></div><div><label for="jev-price-output">输出</label><input id="jev-price-output" type="number" min="0" step="any"></div></div></fieldset>
+    <p id="price-error" role="alert" hidden></p><div class="actions"><button id="model-price-cancel" type="button" class="secondary">取消</button><button type="submit" class="primary">保存</button></div>
+  </form></dialog>
+  <dialog id="delete-run-dialog" aria-labelledby="delete-run-heading" aria-describedby="delete-run-description">
+    <form method="dialog">
+      <h2 id="delete-run-heading">删除运行记录？</h2>
+      <p><strong id="delete-run-name"></strong><br><small id="delete-run-id" class="muted"></small></p>
+      <p id="delete-run-description">此操作会永久删除这次运行的记录、录像、传感器数据和日志。</p>
+      <div class="actions"><button value="cancel" class="secondary" autofocus>取消</button><button value="delete" class="danger">永久删除</button></div>
+    </form>
+  </dialog>
+  <dialog id="resume-dialog"><form method="dialog"><h2>继续任务</h2><p id="resume-task-title"></p><p>从当前仿真布局重新观察并规划，不重置物体或机械臂。调用预算重新计数；相关状态或图像可能发送至当前配置的模型服务。</p><div class="actions"><button value="cancel" class="secondary">取消</button><button value="confirm" class="primary">确认继续</button></div></form></dialog>
+  <dialog id="consent-dialog"><form method="dialog"><h2>确认模型调用与数据发送</h2><p id="sharing-disclosure"></p><p id="image-disclosure"></p><p id="model-disclosure"></p><p id="budget-disclosure"></p><p>Jev 输入 Token 不设累计上限，按实际用量计费；请求次数和执行轮数仍受本次预算限制。</p><label class="checkbox"><input id="consent-check" type="checkbox">同意发送上述数据并使用本次预算</label><div class="actions"><button value="cancel" class="secondary">取消</button><button id="confirm-start" value="confirm" class="primary" disabled>确认执行</button></div></form></dialog>
+</body>
+</html>

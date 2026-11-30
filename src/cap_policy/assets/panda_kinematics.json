@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "robot": "Panda with PandaGripper, robosuite 1.5.2 Lift installation",
+  "source": "Fixed robot link geometry from the installed Panda/PandaGripper XML; base transform is installation calibration, not a live simulator pose. Recalibrate when mounting or model changes.",
+  "frame": "calibrated world frame, meters",
+  "base_position": [-0.56, 0.0, 0.912],
+  "base_quaternion_wxyz": [1, 0, 0, 0],
+  "joint_limits_rad": [[-2.8973, 2.8973], [-1.7628, 1.7628], [-2.8973, 2.8973], [-3.0718, -0.0698], [-2.8973, 2.8973], [-0.0175, 3.7525], [-2.8973, 2.8973]],
+  "joints": [
+    {"position": [0, 0, 0.333], "quaternion_wxyz": [1, 0, 0, 0]},
+    {"position": [0, 0, 0], "quaternion_wxyz": [0.707107, -0.707107, 0, 0]},
+    {"position": [0, -0.316, 0], "quaternion_wxyz": [0.707107, 0.707107, 0, 0]},
+    {"position": [0.0825, 0, 0], "quaternion_wxyz": [0.707107, 0.707107, 0, 0]},
+    {"position": [-0.0825, 0.384, 0], "quaternion_wxyz": [0.707107, -0.707107, 0, 0]},
+    {"position": [0, 0, 0], "quaternion_wxyz": [0.707107, 0.707107, 0, 0]},
+    {"position": [0.088, 0, 0], "quaternion_wxyz": [0.707107, 0.707107, 0, 0]}
+  ],
+  "tool_chain": [
+    {"position": [0, 0, 0.1065], "quaternion_wxyz": [0.924, 0, 0, -0.383]},
+    {"position": [0, 0, 0], "quaternion_wxyz": [0.707107, 0, 0, -0.707107]},
+    {"position": [0, 0, 0.097], "quaternion_wxyz": [1, 0, 0, 0]}
+  ]
+}

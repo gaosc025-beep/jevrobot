@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "source": "Fixed robosuite 1.5.2 Lift camera calibration exported once; replace with measured camera calibration for real hardware.",
+  "coordinate_convention": "top-down RGB/depth; camera +x right, +y down, +z forward; world coordinates in meters",
+  "cameras": {
+    "birdview": {
+      "name": "birdview",
+      "width": 512,
+      "height": 512,
+      "intrinsics": [
+        [
+          618.0386719675123,
+          0.0,
+          256.0
+        ],
+        [
+          0.0,
+          618.0386719675123,
+          256.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "camera_to_world": [
+        [
+          0.0,
+          1.0000000000000002,
+          0.0,
+          -0.2
+        ],
+        [
+          1.0000000000000002,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          -1.0000000000000002,
+          3.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "near_m": 0.01060981611847304,
+      "far_m": 530.490780726692
+    },
+    "agentview": {
+      "name": "agentview",
+      "width": 512,
+      "height": 512,
+      "intrinsics": [
+        [
+          618.0386719675123,
+          0.0,
+          256.0
+        ],
+        [
+          0.0,
+          618.0386719675123,
+          256.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "camera_to_world": [
+        [
+          0.0,
+          0.706147844353306,
+          -0.7080644193257978,
+          0.5
+        ],
+        [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          -0.7080644193257978,
+          -0.706147844353306,
+          1.35
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "near_m": 0.01060981611847304,
+      "far_m": 530.490780726692
+    }
+  }
+}

@@ -1,0 +1,65 @@
+# Reason Where It Matters: Heterogeneous Reasoning for Efficient Robotic Manipulation
+
+<p align="center"><strong>English</strong> · <a href="README.zh-CN.md" lang="zh-CN"><kbd>简体中文</kbd></a></p>
+
+![Framework overview. A stove-knob task illustrates object perception, waypoint planning, closed-loop control with Jev, and skill accumulation.](docs/media/framework.jpg)
+
+To put a bowl away, a robot has to grasp the rim, lower the bowl into the drawer, and push the drawer shut. JevRobot uses a vision-language model to plan **waypoints** for these steps. **Jev**, a lightweight decision model, uses RGB-D and gripper feedback to choose each movement. If the bowl stays on the table when the gripper lifts, the robot checks the scene again or revises its grasp.
+
+**JevRobot achieves 92% success on LIBERO-PRO without task-specific training.** On LIBERO-Long, pairing the same planner with Jev raises success from 38% to 100% and cuts average inference cost from USD 1.87 to USD 0.65 per task.
+
+## The robot in action
+
+Each loop shows a complete run at 2× speed. The two frames beside it show one waypoint from that run, before and after execution. Orange marks intermediate targets and green marks the final target. All three runs passed LIBERO’s official evaluation.
+
+| Successful run | Before the waypoint | After the waypoint |
+| :--- | :--- | :--- |
+| ![The robot puts a bowl away and closes the drawer](docs/media/drawer.gif) **Put the bowl away** · LIBERO-PRO Long | ![The gripper holds the bowl over the drawer opening](docs/media/drawer-before.jpg) `wp_0002` · Carry the bowl over the opening | ![The bowl rests inside the drawer](docs/media/drawer-after.jpg) Release the bowl onto the drawer floor |
+| ![The robot turns on the stove](docs/media/stove.gif) **Turn on the stove** · LIBERO-PRO Goal | ![The gripper approaches the raised grip on the knob](docs/media/stove-before.jpg) `wp_0001` · Align the jaws with the knob | ![The burner lights after the knob turns](docs/media/stove-after.jpg) Turn the knob until the burner lights |
+| ![The robot inserts a book into the rear slot of a caddy](docs/media/book.gif) **Shelve the book** · LIBERO-Long | ![The gripper holds the book above the rear slot](docs/media/book-before.jpg) `wp_0006` · Center the book over the rear slot | ![The upright book has entered the slot](docs/media/book-after.jpg) Lower the book upright into the slot |
+
+## Why split planning from control?
+
+| Approach | What happens when the task changes? |
+| :--- | :--- |
+| Code as Policies (CaP) | A program can recover from the conditions its feedback branches cover. An unexpected slip can require new code. |
+| World action models (WAM) | A model predicts how the scene will change. A new object layout or contact can make the actual motion diverge from its prediction. |
+| Vision-language-action policies (VLA) | A policy learns actions from demonstrations. Moving a familiar object or changing which object the instruction refers to can make a learned action miss its target. |
+| Direct vision-language control | The model can interpret a new instruction, but querying it for each small correction adds time and inference cost. |
+
+JevRobot calls the large model to set or revise a goal. Jev makes the corrections between waypoints. A skill verified in one task can guide another. Placing a bowl in a drawer and inserting a book into a caddy both require clearing the rim and aligning with the opening before lowering the object.
+
+## Results
+
+**LIBERO-PRO generalization.** Success rates (%) under instruction redirection and position swapping. JevRobot succeeds on 100% of the Spatial and Object trials.
+
+| Approach | Method | Spatial | Object | Goal | Long | Overall |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| VLA | OpenVLA | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| VLA | GR00T N1.7 | 26.0 | 5.0 | 6.0 | 5.0 | 10.5 |
+| VLA | π₀.₅ | 11.0 | 9.0 | 19.0 | 5.0 | 10.8 |
+| VLA | RageVLA | 58.0 | 96.0 | 28.0 | 41.0 | 55.5 |
+| WAM | Fast-WAM | 34.0 | 7.0 | 11.0 | 10.0 | 15.4 |
+| WAM | LaWAM | 41.0 | 10.0 | 19.0 | 12.0 | 20.5 |
+| WAM | VPP2 | 56.0 | 53.0 | 46.0 | 26.0 | 45.0 |
+| Agent | CaP-X | 13.0 | 20.0 | 22.0 | - | 18.2 |
+| Agent | ASPIRE | 67.0 | 72.0 | 55.0 | 40.0 | 58.5 |
+| Agent | RPent | 90.0 | 100.0 | 80.0 | 75.0 | 86.3 |
+| **Waypoint hierarchy** | **JevRobot** | **100.0** | **100.0** | **80.0** | **88.0** | **92.0** |
+
+**LIBERO-Long execution efficiency**
+
+| Method | Reasoning effort | Success (%) | Time (min) | Inference cost (USD) |
+| :--- | :--- | ---: | ---: | ---: |
+| GPT-6.2 Sol | Medium | 38.00 | 8.80 | 1.87 |
+| Gemini-4 Argon | High | 46.00 | 32.10 | 7.61 |
+| GPT-6 Astra | High | 52.00 | 8.70 | 7.36 |
+| Claude Fable 5.2 | High | 61.00 | 26.30 | 7.95 |
+| **GPT-6.2 Sol + Jev** | **Medium** | **100.0** | **4.09** | **0.65** |
+
+**LIBERO-Long skill ablation**
+
+| Configuration | Skill Agent | Success (%) | Gain (percentage points) |
+| :--- | :--- | ---: | ---: |
+| Base model | Off | 80.0 | Baseline |
+| **Full model** | **On** | **100.0** | **+20.0** |

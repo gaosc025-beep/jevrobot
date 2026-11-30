@@ -1,0 +1,140 @@
+diff --git a/libero/libero/envs/bddl_base_domain.py b/libero/libero/envs/bddl_base_domain.py
+index 0aa0f0c..02ac4c4 100644
+--- a/libero/libero/envs/bddl_base_domain.py
++++ b/libero/libero/envs/bddl_base_domain.py
+@@ -3,7 +3,7 @@ import os
+ import robosuite.utils.transform_utils as T
+ 
+ from copy import deepcopy
+-from robosuite.environments.manipulation.single_arm_env import SingleArmEnv
++from robosuite.environments.manipulation.manipulation_env import ManipulationEnv
+ from robosuite.models.tasks import ManipulationTask
+ from robosuite.utils.placement_samplers import SequentialCompositeSampler
+ from robosuite.utils.observables import Observable, sensor
+@@ -34,7 +34,7 @@ def register_problem(target_class):
+ import time
+ 
+ 
+-class BDDLBaseDomain(SingleArmEnv):
++class BDDLBaseDomain(ManipulationEnv):
+     """
+     A base domain for parsing bddl files.
+     """
+@@ -136,7 +136,7 @@ class BDDLBaseDomain(SingleArmEnv):
+             robots=robots,
+             env_configuration=env_configuration,
+             controller_configs=controller_configs,
+-            mount_types="default",
++            base_types="default",
+             gripper_types=gripper_types,
+             initialization_noise=initialization_noise,
+             use_camera_obs=use_camera_obs,
+@@ -435,6 +435,9 @@ class BDDLBaseDomain(SingleArmEnv):
+ 
+         observables["robot0_joint_pos"]._active = True
+ 
++        if not self.use_object_obs:
++            return observables
++
+         # low-level object information
+         if self.use_object_obs:
+             # Get robot prefix and define observables modality
+diff --git a/libero/libero/envs/robots/__init__.py b/libero/libero/envs/robots/__init__.py
+index 41071c7..6d44f7e 100644
+--- a/libero/libero/envs/robots/__init__.py
++++ b/libero/libero/envs/robots/__init__.py
+@@ -1,12 +1,12 @@
+ from .mounted_panda import MountedPanda
+ from .on_the_ground_panda import OnTheGroundPanda
+ 
+-from robosuite.robots.single_arm import SingleArm
++from robosuite.robots import FixedBaseRobot
+ from robosuite.robots import ROBOT_CLASS_MAPPING
+ 
+ ROBOT_CLASS_MAPPING.update(
+     {
+-        "MountedPanda": SingleArm,
+-        "OnTheGroundPanda": SingleArm,
++        "MountedPanda": FixedBaseRobot,
++        "OnTheGroundPanda": FixedBaseRobot,
+     }
+ )
+diff --git a/libero/libero/envs/robots/mounted_panda.py b/libero/libero/envs/robots/mounted_panda.py
+index 6c21f87..cb8b55b 100644
+--- a/libero/libero/envs/robots/mounted_panda.py
++++ b/libero/libero/envs/robots/mounted_panda.py
+@@ -11,6 +11,8 @@ class MountedPanda(ManipulatorModel):
+         idn (int or str): Number or some other unique identification string for this robot instance
+     """
+ 
++    arms = ["right"]
++
+     def __init__(self, idn=0):
+         super().__init__(xml_path_completion("robots/panda/robot.xml"), idn=idn)
+ 
+@@ -20,16 +22,16 @@ class MountedPanda(ManipulatorModel):
+         )
+ 
+     @property
+-    def default_mount(self):
++    def default_base(self):
+         return "RethinkMount"
+ 
+     @property
+     def default_gripper(self):
+-        return "PandaGripper"
++        return {"right": "PandaGripper"}
+ 
+     @property
+     def default_controller_config(self):
+-        return "default_panda"
++        return {"right": "default_panda"}
+ 
+     @property
+     def init_qpos(self):
+diff --git a/libero/libero/envs/robots/on_the_ground_panda.py b/libero/libero/envs/robots/on_the_ground_panda.py
+index f7a8c55..36bd6fa 100644
+--- a/libero/libero/envs/robots/on_the_ground_panda.py
++++ b/libero/libero/envs/robots/on_the_ground_panda.py
+@@ -11,6 +11,8 @@ class OnTheGroundPanda(ManipulatorModel):
+         idn (int or str): Number or some other unique identification string for this robot instance
+     """
+ 
++    arms = ["right"]
++
+     def __init__(self, idn=0):
+         super().__init__(xml_path_completion("robots/panda/robot.xml"), idn=idn)
+ 
+@@ -20,16 +22,16 @@ class OnTheGroundPanda(ManipulatorModel):
+         )
+ 
+     @property
+-    def default_mount(self):
+-        return None
++    def default_base(self):
++        return "NullMount"
+ 
+     @property
+     def default_gripper(self):
+-        return "PandaGripper"
++        return {"right": "PandaGripper"}
+ 
+     @property
+     def default_controller_config(self):
+-        return "default_panda"
++        return {"right": "default_panda"}
+ 
+     @property
+     def init_qpos(self):
+diff --git a/libero/libero/envs/venv.py b/libero/libero/envs/venv.py
+index ed1fd40..28bd495 100644
+--- a/libero/libero/envs/venv.py
++++ b/libero/libero/envs/venv.py
+@@ -1,6 +1,6 @@
+ import cloudpickle
+ import ctypes
+-import gym
++import gymnasium as gym
+ import numpy as np
+ import numpy as np
+ import warnings
