@@ -10,31 +10,13 @@ To put a bowl away, a robot has to grasp the rim, lower the bowl into the drawer
 
 ## The robot in action
 
-Each loop shows a successful run at 2× speed. Below it, the **before** frame marks intermediate targets in orange and the final target in green. The **after** frame shows the camera view at the end of that waypoint.
+Each loop shows a complete run at 2× speed. The two frames beside it show one waypoint from that run, before and after execution. In the before frame, orange marks intermediate targets and green marks the final target. All three runs passed LIBERO’s official evaluation.
 
-### Put the bowl away · LIBERO-PRO Long
-
-<img src="docs/media/drawer.gif" width="680" alt="The robot puts a bowl away and closes the drawer">
-
-| Before · `wp_0002` | After |
-| :--- | :--- |
-| <img src="docs/media/drawer-before.jpg" width="152" alt="The bowl above the drawer opening"> | <img src="docs/media/drawer-after.jpg" width="152" alt="The bowl rests in the drawer"> |
-
-### Turn on the stove · LIBERO-PRO Goal
-
-<img src="docs/media/stove.gif" width="680" alt="The robot grips and turns the stove knob">
-
-| Before · `wp_0001` | After |
-| :--- | :--- |
-| <img src="docs/media/stove-before.jpg" width="152" alt="The gripper approaches the knob"> | <img src="docs/media/stove-after.jpg" width="152" alt="The burner is lit"> |
-
-### Shelve the book · LIBERO-Long
-
-<img src="docs/media/book.gif" width="680" alt="The robot inserts a book into the rear slot">
-
-| Before · `wp_0006` | After |
-| :--- | :--- |
-| <img src="docs/media/book-before.jpg" width="152" alt="The book is aligned over the rear slot"> | <img src="docs/media/book-after.jpg" width="152" alt="The upright book has entered the slot"> |
+| Successful run | Before the waypoint | After the waypoint |
+| :--- | :--- | :--- |
+| <img src="docs/media/drawer.gif" width="512" alt="The robot puts a bowl away and closes the drawer"><br> **Put the bowl away** · LIBERO-PRO Long | <img src="docs/media/drawer-before.jpg" width="144" alt="The gripper holds the bowl over the drawer opening"><br> `wp_0002` · Carry the bowl over the opening | <img src="docs/media/drawer-after.jpg" width="144" alt="The bowl rests inside the drawer"><br> Release the bowl onto the drawer floor |
+| <img src="docs/media/stove.gif" width="512" alt="The robot turns on the stove"><br> **Turn on the stove** · LIBERO-PRO Goal | <img src="docs/media/stove-before.jpg" width="144" alt="The gripper approaches the raised grip on the knob"><br> `wp_0001` · Align the jaws with the knob | <img src="docs/media/stove-after.jpg" width="144" alt="The burner lights after the knob turns"><br> Turn the knob until the burner lights |
+| <img src="docs/media/book.gif" width="512" alt="The robot inserts a book into the rear slot of a caddy"><br> **Shelve the book** · LIBERO-Long | <img src="docs/media/book-before.jpg" width="144" alt="The gripper holds the book above the rear slot"><br> `wp_0006` · Center the book over the rear slot | <img src="docs/media/book-after.jpg" width="144" alt="The upright book has entered the slot"><br> Lower the book upright into the slot |
 
 ## Why split planning from control?
 

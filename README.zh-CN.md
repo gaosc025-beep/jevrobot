@@ -10,31 +10,13 @@
 
 ## 看机器人完成任务
 
-录像以 2 倍速循环播放。下方的**执行前**关键帧用橙点标出途经位姿、绿点标出目标位姿；**执行后**展示该步结束时的相机画面。
+左列是完整成功录像的 2 倍速循环，右侧是同一次运行中一个关键步骤的执行前后。执行前图中，橙点标出途经位姿，绿点标出目标位姿。三项任务均通过 LIBERO 官方判定。
 
-### 收碗关抽屉 · LIBERO-PRO Long
-
-<img src="docs/media/drawer.gif" width="680" alt="收碗并关上抽屉的完整操作">
-
-| 执行前 · `wp_0002` | 执行后 |
-| :--- | :--- |
-| <img src="docs/media/drawer-before.jpg" width="152" alt="夹爪持碗对准抽屉开口"> | <img src="docs/media/drawer-after.jpg" width="152" alt="碗已放入抽屉"> |
-
-### 转动炉灶旋钮 · LIBERO-PRO Goal
-
-<img src="docs/media/stove.gif" width="680" alt="夹住并转动炉灶旋钮的完整操作">
-
-| 执行前 · `wp_0001` | 执行后 |
-| :--- | :--- |
-| <img src="docs/media/stove-before.jpg" width="152" alt="夹爪接近旋钮"> | <img src="docs/media/stove-after.jpg" width="152" alt="转动旋钮后炉面点亮"> |
-
-### 把书插入后槽 · LIBERO-Long
-
-<img src="docs/media/book.gif" width="680" alt="抓书并插入收纳架后槽的完整操作">
-
-| 执行前 · `wp_0006` | 执行后 |
-| :--- | :--- |
-| <img src="docs/media/book-before.jpg" width="152" alt="书对准收纳架后槽"> | <img src="docs/media/book-after.jpg" width="152" alt="书已直立插入后槽"> |
+| 成功录像 | Waypoint 执行前 | Waypoint 执行后 |
+| :--- | :--- | :--- |
+| <img src="docs/media/drawer.gif" width="512" alt="收碗并关上抽屉的完整操作"><br> **收碗关抽屉** · LIBERO-PRO Long | <img src="docs/media/drawer-before.jpg" width="144" alt="WP 0002 执行前，夹爪持碗对准抽屉开口"><br> `wp_0002` · 从开口移入 | <img src="docs/media/drawer-after.jpg" width="144" alt="WP 0002 执行后，碗已放入抽屉"><br> 松爪，把碗留在抽屉里 |
+| <img src="docs/media/stove.gif" width="512" alt="夹住并转动炉灶旋钮的完整操作"><br> **转动炉灶旋钮** · LIBERO-PRO Goal | <img src="docs/media/stove-before.jpg" width="144" alt="WP 0001 执行前，夹爪接近旋钮"><br> `wp_0001` · 对准凸起的旋钮 | <img src="docs/media/stove-after.jpg" width="144" alt="WP 0001 执行后，炉灶点亮"><br> 转动旋钮，炉面点亮 |
+| <img src="docs/media/book.gif" width="512" alt="抓书并插入收纳架后槽的完整操作"><br> **把书插入后槽** · LIBERO-Long | <img src="docs/media/book-before.jpg" width="144" alt="WP 0006 执行前，书对准后槽"><br> `wp_0006` · 对准后槽 | <img src="docs/media/book-after.jpg" width="144" alt="WP 0006 执行后，书已插入后槽"><br> 保持书身直立，向下插入 |
 
 ## 为什么分层
 
