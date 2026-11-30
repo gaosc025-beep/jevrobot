@@ -4,6 +4,8 @@
 
 ![论文框架总图。以转动炉灶旋钮为例，展示物体感知、关键位姿规划、Jev 闭环执行和技能积累。](docs/media/framework.jpg)
 
+<p align="center"><img src="docs/media/sparse-poses-zh.svg" width="520" alt="VLM 只需给出稀疏的目标位姿，Jev 即可执行任务。"></p>
+
 JevRobot 的 VLM 直接输出**稀疏过程点和目标位姿**。**Jev** 根据反馈决定并执行每一步动作。
 
 **无需针对任务训练，LIBERO-PRO 总成功率达 92%。** 在 LIBERO-Long 上，同一模型直接控制时成功率为 38%，配合 Jev 达到 100%，平均推理费用从 1.87 美元降至 0.65 美元。
@@ -19,8 +21,6 @@ JevRobot 的 VLM 直接输出**稀疏过程点和目标位姿**。**Jev** 根据
 | <img src="docs/media/book.gif" width="390" alt="抓书并插入收纳架后槽的完整操作"><br> **把书插入后槽** · LIBERO-Long | <img src="docs/media/book-before.jpg" width="220" alt="WP 0006 执行前，书对准后槽"><br> `wp_0006` · 对准后槽 | <img src="docs/media/book-after.jpg" width="220" alt="WP 0006 执行后，书已插入后槽"><br> 保持书身直立，向下插入 |
 
 ## 为什么分层
-
-<p align="center"><img src="docs/media/sparse-poses-zh.svg" width="520" alt="VLM 只需给出稀疏的目标位姿，Jev 即可执行任务。"></p>
 
 ![图 1：机器人操作中的决策方式。](docs/media/fig1.png)
 
