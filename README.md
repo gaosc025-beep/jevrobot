@@ -20,6 +20,8 @@ Each loop shows a complete run at 2× speed. The two frames beside it show one w
 
 ## Why split planning from control?
 
+![Fig. 1. Decision-making approaches for robotic manipulation.](docs/media/fig1.png)
+
 | Approach | What happens when the task changes? |
 | :--- | :--- |
 | Code as Policies (CaP) | A program can recover from the conditions its feedback branches cover. An unexpected slip can require new code. |
