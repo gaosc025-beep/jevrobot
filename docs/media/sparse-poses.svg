@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 104" width="520" height="104" role="img" aria-labelledby="title">
-  <title id="title">The VLM supplies only sparse target poses. Jev executes the task.</title>
+  <title id="title">The robot can complete the task with only sparse poses from the VLM.</title>
   <style>
     svg { --red: #cc2548; --orange: #b44708; --gold: #926600; --green: #087840; --teal: #007783; --blue: #285ec8; --violet: #9437a5; }
     text { fill: url(#spectrum); font-weight: 600; }
@@ -19,7 +19,7 @@
     </linearGradient>
   </defs>
   <g text-anchor="middle" font-family="'STIX Two Text', Georgia, 'Liberation Serif', serif">
-    <text x="260" y="40" font-size="28">The VLM supplies only <tspan class="focus" font-style="italic" font-weight="bold">sparse target poses.</tspan></text>
-    <text x="260" y="77" font-size="28">Jev executes the task.</text>
+    <text x="260" y="40" font-size="28">The robot can complete the task</text>
+    <text x="260" y="77" font-size="28">with only <tspan class="focus" font-style="italic" font-weight="bold">sparse poses</tspan> from the VLM.</text>
   </g>
 </svg>

@@ -4,7 +4,7 @@
 
 ![论文框架总图。以转动炉灶旋钮为例，展示物体感知、关键位姿规划、Jev 闭环执行和技能积累。](docs/media/framework.jpg)
 
-<p align="center"><img src="docs/media/sparse-poses-zh.svg" width="520" alt="VLM 只需给出稀疏的目标位姿，Jev 即可执行任务。"></p>
+<p align="center"><img src="docs/media/sparse-poses-zh.svg" width="520" alt="VLM 只需生成稀疏位姿，机器人即可完成任务。"></p>
 
 JevRobot 的 VLM 直接输出**稀疏过程点和目标位姿**。**Jev** 根据反馈决定并执行每一步动作。
 

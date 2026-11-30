@@ -4,7 +4,7 @@
 
 ![Framework overview. A stove-knob task illustrates object perception, waypoint planning, closed-loop control with Jev, and skill accumulation.](docs/media/framework.jpg)
 
-<p align="center"><img src="docs/media/sparse-poses.svg" width="520" alt="The VLM supplies only sparse target poses. Jev executes the task."></p>
+<p align="center"><img src="docs/media/sparse-poses.svg" width="520" alt="The robot can complete the task with only sparse poses from the VLM."></p>
 
 In JevRobot, the VLM directly outputs **sparse intermediate waypoints and a target pose**. **Jev** selects and executes individual robot actions in a closed loop.
 
