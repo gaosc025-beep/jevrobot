@@ -1,4 +1,4 @@
-# Reason Where It Matters: Heterogeneous Reasoning for Efficient Robotic Manipulation
+<h1 align="center">Reason Where It Matters: Heterogeneous Reasoning for Efficient Robotic Manipulation</h1>
 
 <p align="center"><a href="README.md" lang="en"><kbd>English</kbd></a> · <strong>简体中文</strong></p>
 
