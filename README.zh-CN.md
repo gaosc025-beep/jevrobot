@@ -6,6 +6,15 @@
 
 <p align="center"><img src="src/jev_robot/static/project-media/sparse-poses-zh.svg" width="520" alt="VLM 只需生成稀疏位姿，机器人即可完成任务。"></p>
 
+<table align="center" width="85%">
+  <tr><th width="33%">WP6 · 执行前</th><th width="33%">WP6 · 执行后</th><th width="34%">WP6 动作片段</th></tr>
+  <tr>
+    <td align="center" width="33%"><img src="imgsource/4360ef98_wp6_before.png" width="100%" alt="WP6 执行前，微波炉门、机身、黄色马克杯及航点分割标注"></td>
+    <td align="center" width="33%"><img src="imgsource/4360ef98_wp6_after.png" width="100%" alt="WP6 执行后，微波炉门、机身、黄色马克杯及航点分割标注"></td>
+    <td align="center" width="34%"><img src="src/jev_robot/static/project-media/microwave-wp6.gif" width="100%" alt="从完整轨迹视频截取的 WP6 动作片段"><br><a href="src/jev_robot/static/project-media/microwave-wp6.mp4">32.9–42.8 秒 · MP4</a></td>
+  </tr>
+</table>
+
 JevRobot 的 VLM 直接输出**稀疏过程点和目标位姿**。**Jev** 根据反馈决定并执行每一步动作。
 
 **无需针对任务训练，LIBERO-PRO 总成功率达 92%。** 在 LIBERO-Long 上，同一模型直接控制时成功率为 38%，配合 Jev 达到 100%，平均推理费用从 1.87 美元降至 0.65 美元。

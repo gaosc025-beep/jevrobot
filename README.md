@@ -6,6 +6,15 @@
 
 <p align="center"><img src="src/jev_robot/static/project-media/sparse-poses.svg" width="520" alt="The robot can complete the task with only sparse poses from the VLM."></p>
 
+<table align="center" width="85%">
+  <tr><th width="33%">WP6 · Before</th><th width="33%">WP6 · After</th><th width="34%">WP6 action segment</th></tr>
+  <tr>
+    <td align="center" width="33%"><img src="imgsource/4360ef98_wp6_before.png" width="100%" alt="WP6 before execution with microwave door, body, yellow mug, and waypoints segmented"></td>
+    <td align="center" width="33%"><img src="imgsource/4360ef98_wp6_after.png" width="100%" alt="WP6 after execution with microwave door, body, yellow mug, and waypoints segmented"></td>
+    <td align="center" width="34%"><img src="src/jev_robot/static/project-media/microwave-wp6.gif" width="100%" alt="WP6 motion segment from the full trajectory video"><br><a href="src/jev_robot/static/project-media/microwave-wp6.mp4">32.9–42.8 s · MP4</a></td>
+  </tr>
+</table>
+
 In JevRobot, the VLM directly outputs **sparse intermediate waypoints and a target pose**. **Jev** selects and executes individual robot actions in a closed loop.
 
 **JevRobot achieves 92% success on LIBERO-PRO without task-specific training.** On LIBERO-Long, pairing the same planner with Jev raises success from 38% to 100% and cuts average inference cost from USD 1.87 to USD 0.65 per task.
