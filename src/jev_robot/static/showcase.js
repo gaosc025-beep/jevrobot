@@ -2,6 +2,7 @@
 
 const exampleRoot = "/static/showcase/";
 let examples = [], exampleIndex = 0, shownWaypoint = null;
+let nextExampleTimer;
 
 function exampleError(message) {
   $("example-error").textContent = message;
@@ -46,6 +47,7 @@ function syncExampleFrame() {
 }
 
 function chooseExample(index) {
+  clearTimeout(nextExampleTimer);
   exampleIndex = index;
   shownWaypoint = null;
   const episode = examples[index];
@@ -79,8 +81,16 @@ async function loadExamples() {
     examples.forEach((episode, index) => exampleButton(episode.title, $("example-list"), () => chooseExample(index)));
     const video = $("example-video");
     video.ontimeupdate = video.onseeked = syncExampleFrame;
-    video.onended = () => chooseExample((exampleIndex + 1) % examples.length);
-    video.onplaying = () => exampleError("");
+    video.onended = () => {
+      clearTimeout(nextExampleTimer);
+      nextExampleTimer = setTimeout(() => {
+        if (video.ended) chooseExample((exampleIndex + 1) % examples.length);
+      }, 1500);
+    };
+    video.onplaying = () => {
+      clearTimeout(nextExampleTimer);
+      exampleError("");
+    };
     video.onerror = () => exampleError("这段录像暂时无法加载，请重新选择案例。");
     chooseExample(0);
   } catch {
