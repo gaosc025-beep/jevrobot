@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reason Where It Matters</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font:16px/1.6 system-ui,sans-serif;color:#24292f}main,nav{max-width:980px;margin:auto;padding:0 18px}header{position:sticky;top:0;background:white;border-bottom:1px solid #d6d9df;z-index:1}nav{height:52px;display:flex;align-items:center;gap:12px}nav a{margin-right:auto;color:inherit}button{font:inherit;border:0;border-bottom:2px solid transparent;background:none;cursor:pointer}button[aria-pressed=true]{border-color:#097557;color:#075b45;font-weight:bold}h1{font-size:2rem;line-height:1.25}h2{border-bottom:1px solid #d6d9df;margin-top:2rem}img{max-width:100%;height:auto}table{display:block;overflow-x:auto;border-collapse:collapse;margin-block:1rem}td,th{border:1px solid #d6d9df;padding:6px 10px;text-align:left}tbody tr:nth-child(even){background:#f6f8fa}code{font-size:.85em}main{padding-bottom:3rem}
+.robot-runs{display:table;table-layout:fixed;width:100%;overflow-wrap:anywhere}
 </style></head><body><header><nav aria-label="Language"><a href="/">JevRobot</a><button lang="en" aria-pressed="true">English</button><button lang="zh-CN" aria-pressed="false">简体中文</button></nav></header><main><h1 align="center">Reason Where It Matters: Heterogeneous Reasoning for Efficient Robotic Manipulation</h1>
 <article lang="en"><p><img src="project-media/framework.jpg" alt="Framework overview. A stove-knob task illustrates object perception, waypoint planning, closed-loop control with Jev, and skill accumulation." /></p>
 <p align="center"><img src="project-media/sparse-poses.svg" width="520" alt="The robot can complete the task with only sparse poses from the VLM."></p>
@@ -9,31 +10,23 @@
 <p><strong>JevRobot achieves 92% success on LIBERO-PRO without task-specific training.</strong> On LIBERO-Long, pairing the same planner with Jev raises success from 38% to 100% and cuts average inference cost from USD 1.87 to USD 0.65 per task.</p>
 <h2>The robot in action</h2>
 <p>Each loop shows a complete run at 2× speed. The two frames beside it show one waypoint from that run, before and after execution. In the before frame, orange marks intermediate targets and green marks the final target. All three runs passed LIBERO’s official evaluation.</p>
-<table>
-<thead>
-<tr>
-<th style="text-align:left">Successful run</th>
-<th style="text-align:left">Sparse pose waypoints</th>
-<th style="text-align:left">Waypoint execution</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td style="text-align:left"><img src="project-media/drawer.gif" width="390" alt="The robot puts a bowl away and closes the drawer"><br> <strong>Put the bowl away</strong> · LIBERO-PRO Long<br> <code>libero_pro_10_swap/3</code></td>
-<td style="text-align:left"><img src="project-media/drawer-before.jpg" width="220" alt="The gripper holds the bowl over the drawer opening"><br> <code>wp_0002</code> · Carry the bowl over the opening</td>
-<td style="text-align:left"><img src="project-media/drawer-after.jpg" width="220" alt="The bowl rests inside the drawer"><br> Release the bowl onto the drawer floor</td>
-</tr>
-<tr>
-<td style="text-align:left"><img src="project-media/stove.gif" width="390" alt="The robot turns on the stove"><br> <strong>Turn on the stove</strong> · LIBERO-PRO Goal<br> <code>libero_pro_goal_swap/7</code></td>
-<td style="text-align:left"><img src="project-media/stove-before.jpg" width="220" alt="The gripper approaches the raised grip on the knob"><br> <code>wp_0001</code> · Align the jaws with the knob</td>
-<td style="text-align:left"><img src="project-media/stove-after.jpg" width="220" alt="The burner lights after the knob turns"><br> Turn the knob until the burner lights</td>
-</tr>
-<tr>
-<td style="text-align:left"><img src="project-media/book.gif" width="390" alt="The robot inserts a book into the rear slot of a caddy"><br> <strong>Shelve the book</strong> · LIBERO-Long<br> <code>libero_10/5</code></td>
-<td style="text-align:left"><img src="project-media/book-before.jpg" width="220" alt="The gripper holds the book above the rear slot"><br> <code>wp_0006</code> · Center the book over the rear slot</td>
-<td style="text-align:left"><img src="project-media/book-after.jpg" width="220" alt="The upright book has entered the slot"><br> Lower the book upright into the slot</td>
-</tr>
-</tbody>
+<table class="robot-runs" width="100%">
+  <tr><th width="46%">Successful run</th><th width="27%">Sparse pose waypoints</th><th width="27%">Waypoint execution</th></tr>
+  <tr>
+    <td><img src="project-media/drawer.gif" width="100%" alt="The robot puts a bowl away and closes the drawer"><br> <strong>Put the bowl away</strong> · LIBERO-PRO Long<br> <code>libero_pro_10_swap/3</code></td>
+    <td><img src="project-media/drawer-before.jpg" width="100%" alt="The gripper holds the bowl over the drawer opening"><br> <code>wp_0002</code> · Carry the bowl over the opening</td>
+    <td><img src="project-media/drawer-after.jpg" width="100%" alt="The bowl rests inside the drawer"><br> Release the bowl onto the drawer floor</td>
+  </tr>
+  <tr>
+    <td><img src="project-media/stove.gif" width="100%" alt="The robot turns on the stove"><br> <strong>Turn on the stove</strong> · LIBERO-PRO Goal<br> <code>libero_pro_goal_swap/7</code></td>
+    <td><img src="project-media/stove-before.jpg" width="100%" alt="The gripper approaches the raised grip on the knob"><br> <code>wp_0001</code> · Align the jaws with the knob</td>
+    <td><img src="project-media/stove-after.jpg" width="100%" alt="The burner lights after the knob turns"><br> Turn the knob until the burner lights</td>
+  </tr>
+  <tr>
+    <td><img src="project-media/book.gif" width="100%" alt="The robot inserts a book into the rear slot of a caddy"><br> <strong>Shelve the book</strong> · LIBERO-Long<br> <code>libero_10/5</code></td>
+    <td><img src="project-media/book-before.jpg" width="100%" alt="The gripper holds the book above the rear slot"><br> <code>wp_0006</code> · Center the book over the rear slot</td>
+    <td><img src="project-media/book-after.jpg" width="100%" alt="The upright book has entered the slot"><br> Lower the book upright into the slot</td>
+  </tr>
 </table>
 <h2>Why split planning from control?</h2>
 <p><img src="project-media/fig1.png" alt="Fig. 1. Decision-making approaches for robotic manipulation." /></p>
@@ -260,31 +253,23 @@
 <p><strong>无需针对任务训练，LIBERO-PRO 总成功率达 92%。</strong> 在 LIBERO-Long 上，同一模型直接控制时成功率为 38%，配合 Jev 达到 100%，平均推理费用从 1.87 美元降至 0.65 美元。</p>
 <h2>看机器人完成任务</h2>
 <p>左列是完整成功录像的 2 倍速循环，右侧是同一次运行中一个关键步骤的执行前后。执行前图中，橙点标出途经位姿，绿点标出目标位姿。三项任务均通过 LIBERO 官方判定。</p>
-<table>
-<thead>
-<tr>
-<th style="text-align:left">成功录像</th>
-<th style="text-align:left">稀疏位姿航点</th>
-<th style="text-align:left">航点执行</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td style="text-align:left"><img src="project-media/drawer.gif" width="390" alt="收碗并关上抽屉的完整操作"><br> <strong>收碗关抽屉</strong> · LIBERO-PRO Long<br> <code>libero_pro_10_swap/3</code></td>
-<td style="text-align:left"><img src="project-media/drawer-before.jpg" width="220" alt="WP 0002 执行前，夹爪持碗对准抽屉开口"><br> <code>wp_0002</code> · 从开口移入</td>
-<td style="text-align:left"><img src="project-media/drawer-after.jpg" width="220" alt="WP 0002 执行后，碗已放入抽屉"><br> 松爪，把碗留在抽屉里</td>
-</tr>
-<tr>
-<td style="text-align:left"><img src="project-media/stove.gif" width="390" alt="夹住并转动炉灶旋钮的完整操作"><br> <strong>转动炉灶旋钮</strong> · LIBERO-PRO Goal<br> <code>libero_pro_goal_swap/7</code></td>
-<td style="text-align:left"><img src="project-media/stove-before.jpg" width="220" alt="WP 0001 执行前，夹爪接近旋钮"><br> <code>wp_0001</code> · 对准凸起的旋钮</td>
-<td style="text-align:left"><img src="project-media/stove-after.jpg" width="220" alt="WP 0001 执行后，炉灶点亮"><br> 转动旋钮，炉面点亮</td>
-</tr>
-<tr>
-<td style="text-align:left"><img src="project-media/book.gif" width="390" alt="抓书并插入收纳架后槽的完整操作"><br> <strong>把书插入后槽</strong> · LIBERO-Long<br> <code>libero_10/5</code></td>
-<td style="text-align:left"><img src="project-media/book-before.jpg" width="220" alt="WP 0006 执行前，书对准后槽"><br> <code>wp_0006</code> · 对准后槽</td>
-<td style="text-align:left"><img src="project-media/book-after.jpg" width="220" alt="WP 0006 执行后，书已插入后槽"><br> 保持书身直立，向下插入</td>
-</tr>
-</tbody>
+<table class="robot-runs" width="100%">
+  <tr><th width="46%">成功录像</th><th width="27%">稀疏位姿航点</th><th width="27%">航点执行</th></tr>
+  <tr>
+    <td><img src="project-media/drawer.gif" width="100%" alt="收碗并关上抽屉的完整操作"><br> <strong>收碗关抽屉</strong> · LIBERO-PRO Long<br> <code>libero_pro_10_swap/3</code></td>
+    <td><img src="project-media/drawer-before.jpg" width="100%" alt="WP 0002 执行前，夹爪持碗对准抽屉开口"><br> <code>wp_0002</code> · 从开口移入</td>
+    <td><img src="project-media/drawer-after.jpg" width="100%" alt="WP 0002 执行后，碗已放入抽屉"><br> 松爪，把碗留在抽屉里</td>
+  </tr>
+  <tr>
+    <td><img src="project-media/stove.gif" width="100%" alt="夹住并转动炉灶旋钮的完整操作"><br> <strong>转动炉灶旋钮</strong> · LIBERO-PRO Goal<br> <code>libero_pro_goal_swap/7</code></td>
+    <td><img src="project-media/stove-before.jpg" width="100%" alt="WP 0001 执行前，夹爪接近旋钮"><br> <code>wp_0001</code> · 对准凸起的旋钮</td>
+    <td><img src="project-media/stove-after.jpg" width="100%" alt="WP 0001 执行后，炉灶点亮"><br> 转动旋钮，炉面点亮</td>
+  </tr>
+  <tr>
+    <td><img src="project-media/book.gif" width="100%" alt="抓书并插入收纳架后槽的完整操作"><br> <strong>把书插入后槽</strong> · LIBERO-Long<br> <code>libero_10/5</code></td>
+    <td><img src="project-media/book-before.jpg" width="100%" alt="WP 0006 执行前，书对准后槽"><br> <code>wp_0006</code> · 对准后槽</td>
+    <td><img src="project-media/book-after.jpg" width="100%" alt="WP 0006 执行后，书已插入后槽"><br> 保持书身直立，向下插入</td>
+  </tr>
 </table>
 <h2>为什么分层</h2>
 <p><img src="project-media/fig1.png" alt="图 1：机器人操作中的决策方式。" /></p>

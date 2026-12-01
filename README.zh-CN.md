@@ -23,11 +23,24 @@ JevRobot 的 VLM 直接输出**稀疏过程点和目标位姿**。**Jev** 根据
 
 左列是完整成功录像的 2 倍速循环，右侧是同一次运行中一个关键步骤的执行前后。执行前图中，橙点标出途经位姿，绿点标出目标位姿。三项任务均通过 LIBERO 官方判定。
 
-| 成功录像 | 稀疏位姿航点 | 航点执行 |
-| :--- | :--- | :--- |
-| <img src="src/jev_robot/static/project-media/drawer.gif" width="390" alt="收碗并关上抽屉的完整操作"><br> **收碗关抽屉** · LIBERO-PRO Long<br> `libero_pro_10_swap/3` | <img src="src/jev_robot/static/project-media/drawer-before.jpg" width="220" alt="WP 0002 执行前，夹爪持碗对准抽屉开口"><br> `wp_0002` · 从开口移入 | <img src="src/jev_robot/static/project-media/drawer-after.jpg" width="220" alt="WP 0002 执行后，碗已放入抽屉"><br> 松爪，把碗留在抽屉里 |
-| <img src="src/jev_robot/static/project-media/stove.gif" width="390" alt="夹住并转动炉灶旋钮的完整操作"><br> **转动炉灶旋钮** · LIBERO-PRO Goal<br> `libero_pro_goal_swap/7` | <img src="src/jev_robot/static/project-media/stove-before.jpg" width="220" alt="WP 0001 执行前，夹爪接近旋钮"><br> `wp_0001` · 对准凸起的旋钮 | <img src="src/jev_robot/static/project-media/stove-after.jpg" width="220" alt="WP 0001 执行后，炉灶点亮"><br> 转动旋钮，炉面点亮 |
-| <img src="src/jev_robot/static/project-media/book.gif" width="390" alt="抓书并插入收纳架后槽的完整操作"><br> **把书插入后槽** · LIBERO-Long<br> `libero_10/5` | <img src="src/jev_robot/static/project-media/book-before.jpg" width="220" alt="WP 0006 执行前，书对准后槽"><br> `wp_0006` · 对准后槽 | <img src="src/jev_robot/static/project-media/book-after.jpg" width="220" alt="WP 0006 执行后，书已插入后槽"><br> 保持书身直立，向下插入 |
+<table class="robot-runs" width="100%">
+  <tr><th width="46%">成功录像</th><th width="27%">稀疏位姿航点</th><th width="27%">航点执行</th></tr>
+  <tr>
+    <td><img src="src/jev_robot/static/project-media/drawer.gif" width="100%" alt="收碗并关上抽屉的完整操作"><br> <strong>收碗关抽屉</strong> · LIBERO-PRO Long<br> <code>libero_pro_10_swap/3</code></td>
+    <td><img src="src/jev_robot/static/project-media/drawer-before.jpg" width="100%" alt="WP 0002 执行前，夹爪持碗对准抽屉开口"><br> <code>wp_0002</code> · 从开口移入</td>
+    <td><img src="src/jev_robot/static/project-media/drawer-after.jpg" width="100%" alt="WP 0002 执行后，碗已放入抽屉"><br> 松爪，把碗留在抽屉里</td>
+  </tr>
+  <tr>
+    <td><img src="src/jev_robot/static/project-media/stove.gif" width="100%" alt="夹住并转动炉灶旋钮的完整操作"><br> <strong>转动炉灶旋钮</strong> · LIBERO-PRO Goal<br> <code>libero_pro_goal_swap/7</code></td>
+    <td><img src="src/jev_robot/static/project-media/stove-before.jpg" width="100%" alt="WP 0001 执行前，夹爪接近旋钮"><br> <code>wp_0001</code> · 对准凸起的旋钮</td>
+    <td><img src="src/jev_robot/static/project-media/stove-after.jpg" width="100%" alt="WP 0001 执行后，炉灶点亮"><br> 转动旋钮，炉面点亮</td>
+  </tr>
+  <tr>
+    <td><img src="src/jev_robot/static/project-media/book.gif" width="100%" alt="抓书并插入收纳架后槽的完整操作"><br> <strong>把书插入后槽</strong> · LIBERO-Long<br> <code>libero_10/5</code></td>
+    <td><img src="src/jev_robot/static/project-media/book-before.jpg" width="100%" alt="WP 0006 执行前，书对准后槽"><br> <code>wp_0006</code> · 对准后槽</td>
+    <td><img src="src/jev_robot/static/project-media/book-after.jpg" width="100%" alt="WP 0006 执行后，书已插入后槽"><br> 保持书身直立，向下插入</td>
+  </tr>
+</table>
 
 ## 为什么分层
 

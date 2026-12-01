@@ -23,11 +23,24 @@ In JevRobot, the VLM directly outputs **sparse intermediate waypoints and a targ
 
 Each loop shows a complete run at 2× speed. The two frames beside it show one waypoint from that run, before and after execution. In the before frame, orange marks intermediate targets and green marks the final target. All three runs passed LIBERO’s official evaluation.
 
-| Successful run | Sparse pose waypoints | Waypoint execution |
-| :--- | :--- | :--- |
-| <img src="src/jev_robot/static/project-media/drawer.gif" width="390" alt="The robot puts a bowl away and closes the drawer"><br> **Put the bowl away** · LIBERO-PRO Long<br> `libero_pro_10_swap/3` | <img src="src/jev_robot/static/project-media/drawer-before.jpg" width="220" alt="The gripper holds the bowl over the drawer opening"><br> `wp_0002` · Carry the bowl over the opening | <img src="src/jev_robot/static/project-media/drawer-after.jpg" width="220" alt="The bowl rests inside the drawer"><br> Release the bowl onto the drawer floor |
-| <img src="src/jev_robot/static/project-media/stove.gif" width="390" alt="The robot turns on the stove"><br> **Turn on the stove** · LIBERO-PRO Goal<br> `libero_pro_goal_swap/7` | <img src="src/jev_robot/static/project-media/stove-before.jpg" width="220" alt="The gripper approaches the raised grip on the knob"><br> `wp_0001` · Align the jaws with the knob | <img src="src/jev_robot/static/project-media/stove-after.jpg" width="220" alt="The burner lights after the knob turns"><br> Turn the knob until the burner lights |
-| <img src="src/jev_robot/static/project-media/book.gif" width="390" alt="The robot inserts a book into the rear slot of a caddy"><br> **Shelve the book** · LIBERO-Long<br> `libero_10/5` | <img src="src/jev_robot/static/project-media/book-before.jpg" width="220" alt="The gripper holds the book above the rear slot"><br> `wp_0006` · Center the book over the rear slot | <img src="src/jev_robot/static/project-media/book-after.jpg" width="220" alt="The upright book has entered the slot"><br> Lower the book upright into the slot |
+<table class="robot-runs" width="100%">
+  <tr><th width="46%">Successful run</th><th width="27%">Sparse pose waypoints</th><th width="27%">Waypoint execution</th></tr>
+  <tr>
+    <td><img src="src/jev_robot/static/project-media/drawer.gif" width="100%" alt="The robot puts a bowl away and closes the drawer"><br> <strong>Put the bowl away</strong> · LIBERO-PRO Long<br> <code>libero_pro_10_swap/3</code></td>
+    <td><img src="src/jev_robot/static/project-media/drawer-before.jpg" width="100%" alt="The gripper holds the bowl over the drawer opening"><br> <code>wp_0002</code> · Carry the bowl over the opening</td>
+    <td><img src="src/jev_robot/static/project-media/drawer-after.jpg" width="100%" alt="The bowl rests inside the drawer"><br> Release the bowl onto the drawer floor</td>
+  </tr>
+  <tr>
+    <td><img src="src/jev_robot/static/project-media/stove.gif" width="100%" alt="The robot turns on the stove"><br> <strong>Turn on the stove</strong> · LIBERO-PRO Goal<br> <code>libero_pro_goal_swap/7</code></td>
+    <td><img src="src/jev_robot/static/project-media/stove-before.jpg" width="100%" alt="The gripper approaches the raised grip on the knob"><br> <code>wp_0001</code> · Align the jaws with the knob</td>
+    <td><img src="src/jev_robot/static/project-media/stove-after.jpg" width="100%" alt="The burner lights after the knob turns"><br> Turn the knob until the burner lights</td>
+  </tr>
+  <tr>
+    <td><img src="src/jev_robot/static/project-media/book.gif" width="100%" alt="The robot inserts a book into the rear slot of a caddy"><br> <strong>Shelve the book</strong> · LIBERO-Long<br> <code>libero_10/5</code></td>
+    <td><img src="src/jev_robot/static/project-media/book-before.jpg" width="100%" alt="The gripper holds the book above the rear slot"><br> <code>wp_0006</code> · Center the book over the rear slot</td>
+    <td><img src="src/jev_robot/static/project-media/book-after.jpg" width="100%" alt="The upright book has entered the slot"><br> Lower the book upright into the slot</td>
+  </tr>
+</table>
 
 ## Why split planning from control?
 
