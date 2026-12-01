@@ -73,7 +73,7 @@ JevRobot calls the large model to set or revise a goal. Jev makes the correction
 | Agent | RPent | 90.0 | 100.0 | 80.0 | 75.0 | 86.3 |
 | **Agent** | **JevRobot** | **100.0** | **100.0** | **80.0** | **88.0** | **92.0** |
 
-**Success rate, runtime, and inference cost on LIBERO-Long for GPT-6.2 Sol + Jev versus VLMs that output robot actions directly.**
+**Success rate, runtime, and inference cost on LIBERO-Long for Ours versus VLMs that output robot actions directly.**
 
 | Method | Reasoning effort | Success (%) | Time (min) | Inference cost (USD) |
 | :--- | :--- | ---: | ---: | ---: |
@@ -81,7 +81,7 @@ JevRobot calls the large model to set or revise a goal. Jev makes the correction
 | Gemini-4 Argon | High | 46.00 | 32.10 | 7.61 |
 | GPT-6 Astra | High | 52.00 | 8.70 | 7.36 |
 | Claude Fable 5.2 | High | 61.00 | 26.30 | 7.95 |
-| **GPT-6.2 Sol + Jev** | **Medium** | **100.0** | **4.09** | **0.65** |
+| **Ours** | **Medium** | **100.0** | **4.09** | **0.65** |
 
 **Ablation of the Skill Agent (π<sub>E</sub>) on LIBERO-Long.**
 
