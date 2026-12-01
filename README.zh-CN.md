@@ -11,7 +11,7 @@
   <tr>
     <td align="center" width="33%"><img src="imgsource/4360ef98_wp6_before.png" width="100%" alt="WP6 执行前，微波炉门、机身、黄色马克杯及航点分割标注"></td>
     <td align="center" width="33%"><img src="imgsource/4360ef98_wp6_after.png" width="100%" alt="WP6 执行后，微波炉门、机身、黄色马克杯及航点分割标注"></td>
-    <td align="center" width="34%"><img src="src/jev_robot/static/project-media/microwave-wp6.gif" width="100%" alt="从完整轨迹视频截取的 WP6 动作片段"><br><a href="src/jev_robot/static/project-media/microwave-wp6.mp4">32.9–42.8 秒 · MP4</a></td>
+    <td align="center" width="34%"><img src="src/jev_robot/static/project-media/microwave-wp6.gif" width="100%" alt="从完整轨迹视频截取的 WP6 动作片段"></td>
   </tr>
 </table>
 

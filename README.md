@@ -11,7 +11,7 @@
   <tr>
     <td align="center" width="33%"><img src="imgsource/4360ef98_wp6_before.png" width="100%" alt="WP6 before execution with microwave door, body, yellow mug, and waypoints segmented"></td>
     <td align="center" width="33%"><img src="imgsource/4360ef98_wp6_after.png" width="100%" alt="WP6 after execution with microwave door, body, yellow mug, and waypoints segmented"></td>
-    <td align="center" width="34%"><img src="src/jev_robot/static/project-media/microwave-wp6.gif" width="100%" alt="WP6 motion segment from the full trajectory video"><br><a href="src/jev_robot/static/project-media/microwave-wp6.mp4">32.9–42.8 s · MP4</a></td>
+    <td align="center" width="34%"><img src="src/jev_robot/static/project-media/microwave-wp6.gif" width="100%" alt="WP6 motion segment from the full trajectory video"></td>
   </tr>
 </table>
 
