@@ -7,11 +7,11 @@
 <article lang="en"><p><img src="project-media/framework.jpg" alt="Framework overview. A stove-knob task illustrates object perception, waypoint planning, closed-loop control with Jev, and skill accumulation." /></p>
 <p align="center"><img src="project-media/sparse-poses.svg" width="520" alt="The robot can complete the task with only sparse poses from the VLM."></p>
 <p>In JevRobot, the VLM directly outputs <strong>sparse intermediate waypoints and a target pose</strong>. <strong>Jev</strong> selects and executes individual robot actions in a closed loop.</p>
-<p><strong>JevRobot achieves 92% success on LIBERO-PRO without task-specific training.</strong> On LIBERO-Long, pairing the same planner with Jev raises success from 38% to 100% and cuts average inference cost from USD 1.87 to USD 0.65 per task.</p>
+<p><strong>JevRobot achieves 92% success on LIBERO-PRO without task-specific training.</strong> On LIBERO-Long, pairing the same planner with Jev raises success from 38% to 100% and cuts average inference cost from $1.87 to $0.65 per task.</p>
 <h2>The robot in action</h2>
 <p>Each loop shows a complete run at 2× speed. The two frames beside it show one waypoint from that run, before and after execution. In the before frame, orange marks intermediate targets and green marks the final target. All three runs passed LIBERO’s official evaluation.</p>
 <table class="robot-runs" width="100%">
-  <tr><th width="46%">Successful run</th><th width="27%">Sparse pose waypoints</th><th width="27%">Waypoint execution</th></tr>
+  <tr><th width="46%">Demo</th><th width="27%">Sparse pose waypoints</th><th width="27%">Waypoint execution</th></tr>
   <tr>
     <td><img src="project-media/drawer.gif" width="100%" alt="The robot puts a bowl away and closes the drawer"><br> <strong>Put the bowl away</strong> · LIBERO-PRO Long<br> <code>libero_pro_10_swap/3</code></td>
     <td><img src="project-media/drawer-before.jpg" width="100%" alt="The gripper holds the bowl over the drawer opening"><br> <code>wp_0002</code> · Carry the bowl over the opening</td>
@@ -58,7 +58,7 @@
 </table>
 <p>JevRobot calls the large model to set or revise a goal. Jev makes the corrections between waypoints. A skill verified in one task can guide another. Placing a bowl in a drawer and inserting a book into a caddy both require clearing the rim and aligning with the opening before lowering the object.</p>
 <h2>Results</h2>
-<p><strong>LIBERO-PRO success (%) under instruction redirection and position swapping, averaged within each suite.</strong></p>
+<p><strong>LIBERO-PRO success (%) under P1 and P2, averaged within each suite.</strong></p>
 <table>
 <thead>
 <tr>
@@ -163,7 +163,7 @@
 <td style="text-align:right">86.3</td>
 </tr>
 <tr>
-<td style="text-align:left"><strong>Waypoint hierarchy</strong></td>
+<td style="text-align:left"><strong>Agent</strong></td>
 <td style="text-align:left"><strong>JevRobot</strong></td>
 <td style="text-align:right"><strong>100.0</strong></td>
 <td style="text-align:right"><strong>100.0</strong></td>
@@ -173,7 +173,7 @@
 </tr>
 </tbody>
 </table>
-<p><strong>Performance and inference efficiency on LIBERO-Long.</strong></p>
+<p><strong>Success rate, runtime, and inference cost on LIBERO-Long for GPT-6.2 Sol + Jev versus VLMs that output robot actions directly.</strong></p>
 <table>
 <thead>
 <tr>
@@ -301,7 +301,7 @@
 </table>
 <p>JevRobot 把大模型用在选目标和重规划上，把每一步纠偏交给 Jev。执行中验证过的经验还能跨任务复用。例如，把碗放入抽屉和把书插入后槽，都要先越过边缘、对准开口，再下放。</p>
 <h2>实验结果</h2>
-<p><strong>指令改指与位置交换条件下的 LIBERO-PRO 成功率（%），在各任务集内取平均。</strong></p>
+<p><strong>P1 和 P2 条件下的 LIBERO-PRO 成功率（%），在各任务集内取平均。</strong></p>
 <table>
 <thead>
 <tr>
@@ -416,7 +416,7 @@
 </tr>
 </tbody>
 </table>
-<p><strong>在 LIBERO-Long 上的任务表现与推理效率。</strong></p>
+<p><strong>在 LIBERO-Long 上比较 GPT-6.2 Sol + Jev 与直接输出机器人动作的 VLM 基线的成功率、耗时和推理费用。</strong></p>
 <table>
 <thead>
 <tr>

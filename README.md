@@ -17,14 +17,14 @@
 
 In JevRobot, the VLM directly outputs **sparse intermediate waypoints and a target pose**. **Jev** selects and executes individual robot actions in a closed loop.
 
-**JevRobot achieves 92% success on LIBERO-PRO without task-specific training.** On LIBERO-Long, pairing the same planner with Jev raises success from 38% to 100% and cuts average inference cost from USD 1.87 to USD 0.65 per task.
+**JevRobot achieves 92% success on LIBERO-PRO without task-specific training.** On LIBERO-Long, pairing the same planner with Jev raises success from 38% to 100% and cuts average inference cost from $1.87 to $0.65 per task.
 
 ## The robot in action
 
 Each loop shows a complete run at 2× speed. The two frames beside it show one waypoint from that run, before and after execution. In the before frame, orange marks intermediate targets and green marks the final target. All three runs passed LIBERO’s official evaluation.
 
 <table class="robot-runs" width="100%">
-  <tr><th width="46%">Successful run</th><th width="27%">Sparse pose waypoints</th><th width="27%">Waypoint execution</th></tr>
+  <tr><th width="46%">Demo</th><th width="27%">Sparse pose waypoints</th><th width="27%">Waypoint execution</th></tr>
   <tr>
     <td><img src="src/jev_robot/static/project-media/drawer.gif" width="100%" alt="The robot puts a bowl away and closes the drawer"><br> <strong>Put the bowl away</strong> · LIBERO-PRO Long<br> <code>libero_pro_10_swap/3</code></td>
     <td><img src="src/jev_robot/static/project-media/drawer-before.jpg" width="100%" alt="The gripper holds the bowl over the drawer opening"><br> <code>wp_0002</code> · Carry the bowl over the opening</td>
@@ -57,7 +57,7 @@ JevRobot calls the large model to set or revise a goal. Jev makes the correction
 
 ## Results
 
-**LIBERO-PRO success (%) under instruction redirection and position swapping, averaged within each suite.**
+**LIBERO-PRO success (%) under P1 and P2, averaged within each suite.**
 
 | Approach | Method | Spatial | Object | Goal | Long | Overall |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -71,9 +71,9 @@ JevRobot calls the large model to set or revise a goal. Jev makes the correction
 | Agent | CaP-X | 13.0 | 20.0 | 22.0 | - | 18.2 |
 | Agent | ASPIRE | 67.0 | 72.0 | 55.0 | 40.0 | 58.5 |
 | Agent | RPent | 90.0 | 100.0 | 80.0 | 75.0 | 86.3 |
-| **Waypoint hierarchy** | **JevRobot** | **100.0** | **100.0** | **80.0** | **88.0** | **92.0** |
+| **Agent** | **JevRobot** | **100.0** | **100.0** | **80.0** | **88.0** | **92.0** |
 
-**Performance and inference efficiency on LIBERO-Long.**
+**Success rate, runtime, and inference cost on LIBERO-Long for GPT-6.2 Sol + Jev versus VLMs that output robot actions directly.**
 
 | Method | Reasoning effort | Success (%) | Time (min) | Inference cost (USD) |
 | :--- | :--- | ---: | ---: | ---: |
