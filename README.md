@@ -25,6 +25,7 @@ In JevRobot, the VLM directly outputs **sparse intermediate waypoints and a targ
 
 - **2026-12-17** · Choose [GPT or DeepSeek](docs/local-setup.md#模型与正式运行) per run.
 - **2026-12-16** · The [self-improving agent](docs/waypoint-experience.md) reviews past runs and tests new strategies on held-out tasks.
+- **2026-12-15** · Open-source [D3 Ultra](https://huggingface.co/vllm-sr/d3-ultra-NVFP4) can now replace cloud Jev for local action selection.
 - **2026-12-08** · Added [direct VLM control and Codex tools](docs/local-setup.md#执行方式与数据).
 - **2026-12-02** · Added [RoboDojo](config/isaac/ROBODOJO.md) bimanual evaluation across 54 task variants.
 - **2026-11-30** · Added 120 [RoboLab](config/isaac/ROBOLAB.md) manipulation tasks.
