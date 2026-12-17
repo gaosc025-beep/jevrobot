@@ -21,6 +21,7 @@ from PIL import Image
 from cap_policy import PROJECT_ROOT
 from cap_policy.agents.agent_client import MODEL_REQUEST_ATTEMPTS
 from cap_policy.agents.transport_timing import TransportTiming
+from cap_policy.agents.usage import token_usage
 
 MODEL = "jev-1.14.0"
 API_URL = "https://api.typesafe.ai"
@@ -113,7 +114,7 @@ class JevClient:
     def __init__(self, *, max_calls=12,
                  archive: Path | None = None, emit: Callable | None = None,
                  check_stop: Callable | None = None, transport=None, require_highest=True, model=MODEL,
-                 long_context=False, max_connect_attempts=MODEL_REQUEST_ATTEMPTS,
+                 long_context=False, local_model=None, max_connect_attempts=MODEL_REQUEST_ATTEMPTS,
                  max_overload_attempts=MODEL_REQUEST_ATTEMPTS,
                  max_connect_wait_seconds=MAX_CONNECT_WAIT_SECONDS):
         if type(max_connect_attempts) is not int or max_connect_attempts < 1:
@@ -123,7 +124,19 @@ class JevClient:
         if (type(max_connect_wait_seconds) not in (int, float)
                 or not math.isfinite(max_connect_wait_seconds) or max_connect_wait_seconds <= 0):
             raise ValueError("max_connect_wait_seconds must be finite and positive")
-        self.key = api_key()
+        if local_model is None:
+            base_url = API_URL
+            self.key = api_key()
+            self.backend = "typesafe_api" if transport is None else "injected_transport"
+        else:
+            from jev_robot.decision_models import decision_model
+
+            spec = decision_model(local_model)
+            base_url = spec.url
+            self.key = "local-only"
+            self.backend = "local/" + spec.repo
+            model = "jev-latest"
+            max_connect_attempts = 1
         self.max_calls = max_calls
         self.max_connect_attempts = max_connect_attempts
         self.max_overload_attempts = max_overload_attempts
@@ -134,22 +147,26 @@ class JevClient:
         self.resolved_model = None
         self.long_context = long_context
         self.successful_calls = 0
+        self.fully_reported_calls = 0
         self.input_tokens = 0
         self.output_tokens = 0
-        self.backend = "typesafe_api" if transport is None else "injected_transport"
         self.archive = archive
         self.emit = emit or (lambda *args, **kwargs: None)
         self.check_stop = check_stop or (lambda: None)
         limits = httpx.Limits(keepalive_expiry=300.)
-        if transport is None:
+        if transport is None and local_model is None:
             proxy = os.environ.get("TYPESAFE_HTTP_PROXY", "").strip() or None
             if proxy:
                 transport = httpx.HTTPTransport(proxy=proxy, limits=limits, trust_env=False)
-        self.http = httpx.Client(base_url=API_URL, timeout=httpx.Timeout(40, connect=10, pool=10),
+        self.http = httpx.Client(base_url=base_url, timeout=httpx.Timeout(40, connect=10, pool=10),
                                  transport=transport, limits=limits, follow_redirects=False, trust_env=False)
 
     def close(self):
         self.http.close()
+
+    @property
+    def usage_complete(self):
+        return self.fully_reported_calls == self.calls
 
     def ask(self, state, questions, *, rgb=None, phase="judgment"):
         self.check_stop()
@@ -233,6 +250,21 @@ class JevClient:
                 connection_waited += delay
                 continue
             timing = wire_timing()
+            try:
+                response_body = response.json()
+                valid_json = True
+            except (ValueError, RecursionError):
+                response_body = None
+                valid_json = False
+            usage = token_usage(response_body.get("usage") if isinstance(response_body, dict) else None)
+            self.input_tokens += usage.get("input_tokens", 0)
+            self.output_tokens += usage.get("output_tokens", 0)
+            self.fully_reported_calls += "input_tokens" in usage and "output_tokens" in usage
+            if response.is_success or usage:
+                self._save(f"{number:03d}-response.json", {
+                    "http_status": response.status_code, "request_id": response.headers.get("x-request-id"),
+                    "call": number, "phase": phase, "usage": usage,
+                    **({"raw_body": response.text} if response.is_success else {})})
             self.check_stop()
             if response.is_success:
                 break
@@ -267,20 +299,16 @@ class JevClient:
             self._wait(delay)
             overload_waited += delay
         self.check_stop()
-        self._save(f"{number:03d}-response.json", {
-            "http_status": response.status_code,
-            "request_id": response.headers.get("x-request-id"),
-            "call": number, "phase": phase, "raw_body": response.text})
         try:
-            result = validate_response(payload, response.json(), require_highest=self.require_highest)
+            if not valid_json:
+                raise JevError("Jev returned malformed JSON or an invalid response schema.")
+            result = validate_response(payload, response_body, require_highest=self.require_highest)
         except (ValueError, TypeError, KeyError, JevError) as exc:
             message = (str(exc) if isinstance(exc, JevError) else
                        "Jev returned malformed JSON or an invalid response schema.")
             self._error(number, phase, message, http_status=response.status_code,
                         request_id=response.headers.get("x-request-id"), **timing)
             raise JevError(message) from None
-        self.input_tokens += result["usage"]["input_tokens"]
-        self.output_tokens += result["usage"]["output_tokens"]
         self.successful_calls += 1
         if result["model"] not in {"jev-latest", "jev-preview"}:
             self.resolved_model = result["model"]
@@ -344,11 +372,12 @@ class JevClient:
             "WriteTimeout": "request upload timed out; not retried",
             "PoolTimeout": "timed out waiting for a local connection; not retried",
         }.get(kind, "network transport failed; not retried")
-        message = f"Jev {kind}: {reason} at {API_URL}; no fallback model was used."
+        endpoint = str(self.http.base_url).rstrip("/")
+        message = f"Jev {kind}: {reason} at {endpoint}; no fallback model was used."
         detail = chain[-1]["message"]
         if detail:
             message += " Network detail: " + detail[:500]
-        return message, {"error_type": kind, "endpoint": API_URL + "/v1/systemone",
+        return message, {"error_type": kind, "endpoint": endpoint + "/v1/systemone",
                          "exception_chain": chain}
 
     def _error(self, number, phase, message, **details):

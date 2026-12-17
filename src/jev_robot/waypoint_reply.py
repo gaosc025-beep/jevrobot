@@ -7,7 +7,7 @@ import json
 from jev_robot.waypoint_control import evidence_ids
 from jev_robot.waypoint_path_wire import expand_path_stages
 from jev_robot.waypoint_schema import PlannerAnswer, Waypoint
-from jev_robot.waypoint_sensor_wire import sensor_subtask_constants, sensor_wire_answer
+from jev_robot.waypoint_sensor_wire import subtask_constants, wire_answer
 
 
 def read_reply(text):
@@ -23,7 +23,9 @@ def unwrap_reply(reply, *, sensor):
         if reply.keys() == {"answer"}:
             return expand_path_stages(reply["answer"]) if sensor else reply["answer"]
         if sensor and reply.keys() == {"plan"}:
-            return sensor_wire_answer(expand_path_stages(reply["plan"], compact=True), expand=True)
+            return wire_answer(expand_path_stages(reply["plan"], compact=True), sensor=True, expand=True)
+    if not sensor and isinstance(reply, dict) and "status" in reply and "summary" not in reply:
+        return wire_answer(reply, sensor=False, expand=True)
     return reply
 
 
@@ -98,7 +100,7 @@ def parse_proposal(proposal, spec, changes):
                 if not isinstance(task, dict):
                     continue
                 if spec.source.startswith("robot_sensors/") and task.get("mode") in ("translate", "rotate", "pose", "wait", "gripper"):
-                    for field, value in sensor_subtask_constants(task["mode"]).items():
+                    for field, value in subtask_constants(task["mode"], sensor=True).items():
                         if field not in task:
                             task[field] = value
                             changes.add("fixed_subtask_field")

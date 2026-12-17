@@ -63,7 +63,7 @@ class RoboLabTrajectoryRecorder(TrajectoryRecorder):
     def observation(self):
         # Refresh RTX without stepping physics. The public policy and recordings
         # read the same RGB-D buffers and calibrated eye-in-hand mount.
-        self.world.refresh_cameras()
+        self.world.ensure_camera_frame()
         result = super().observation()
         result['time_s'] = np.asarray(self.world.control_ticks / 20., dtype=np.float64)
         return result

@@ -5,13 +5,14 @@ from collections import deque
 from functools import lru_cache
 from pathlib import Path
 
+from jev_robot.vlm_direct import CONTROL_MODE as VLM_MODE
 from jev_robot.waypoint_progress import WaypointProgress, seconds, workflow_timing
 from jev_robot.waypoint_schema import CONTROL_MODE
 from jev_robot.waypoint_task_timing import WaypointTaskTiming
 
 
 def effective_report(report, run):
-    if (report.get("control_mode") != CONTROL_MODE or report.get("status") != "running"
+    if (report.get("control_mode") not in {CONTROL_MODE, VLM_MODE, 'codex-tools'} or report.get("status") != "running"
             or run.get("status") != "infra_failed"):
         return report
     result = run.get("result") or {}
@@ -132,7 +133,7 @@ class WaypointTraceView:
                             self.latest[kind] = (self.sequence, {**event, "data": summary})
                     elif kind in {"waypoint_observation", "waypoint_jev_state"}:
                         self.latest[kind] = (self.sequence, event)
-                    elif ((kind.startswith("waypoint_") and kind != "waypoint_display_timing")
+                    elif (kind.startswith("vlm_") or (kind.startswith("waypoint_") and kind != "waypoint_display_timing")
                           or kind in {"jev_api_error", "jev_request_retry"}):
                         if kind == "waypoint_feedback":
                             data = event.get("data")
@@ -151,7 +152,7 @@ class WaypointTraceView:
 
     def report(self, report, *, run, observation):
         with self.lock:
-            return ui_report(report, progress=self.progress.public(), run=run,
+            return ui_report(report, progress=self.progress.checkpoint(), run=run,
                              observation=observation, task_timing=self.task_timing)
 
 

@@ -1,1 +1,1 @@
-"""Language understanding + SAM3 grounding + Jev primitive control, without generated policies."""
+"""Language understanding, SAM3.1 visual tracking and Jev primitive control."""

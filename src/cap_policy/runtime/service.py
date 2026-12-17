@@ -467,6 +467,8 @@ class RunService:
                 summary["status"] = status
         if record.get("type") == "camera_capabilities":
             summary["camera_capabilities"] = copy.deepcopy(record.get("data") or {})
+        if record.get('type') == 'task_instruction':
+            summary['instruction'] = record['data']['instruction']
         if record.get("type") == "verification_requested":
             summary["phase"] = "verifying"
         elif record.get('type') in {'calibration_start', 'calibration_progress'}:

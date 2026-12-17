@@ -34,10 +34,9 @@ SKILL_TABLE = [
         "tool_id": "sam3",
         "implementation": "ExternalPolicySkills.segment_object",
         "reference": "src/cap_policy/robotics/capabilities.py#segment_object",
-        # Active image backend; the archived SAM3.1 video checkpoint is separate.
-        "model": {"name": "facebook/sam3", "revision": "3c879f39826c281e95690f02c7821c4de09afae7"},
+        "model": {"name": "facebook/sam3.1", "revision": "daa63191845a41281374e725f4c9e51c7a824460"},
         "call": "skills.segment_object(observation, box_xyxy, min_score=0.3)",
-        "purpose": "Refine a supplied target box into one visible-object mask using SAM3 image instance segmentation. Identify the target from RGB, using appearance references when available, then supply its box.",
+        "purpose": "Refine a supplied target box into one visible-object mask using SAM3.1 image/video segmentation. Identify the target from RGB, using appearance references when available, then supply its box.",
         "input": "observation is the SAME camera capture used to locate the box, containing rgb as uint8 H x W x 3. Segmentation needs only RGB; depth_m and calibration are optional for this call. box_xyxy=[x0,y0,x1,y1] contains finite ORIGINAL RGB pixel edges (floats allowed), not normalized coordinates: 0<=x0<x1<=W, 0<=y0<y1<=H, right/bottom exclusive. Include the visible target and avoid neighboring objects. min_score is a finite number from 0 to 1. Only RGB and the numeric box are sent; no object name or language instruction is accepted.",
         "returns": "Dictionary with image_size [H,W], image_sha256, input_box_xyxy and instances containing zero or one candidate. Each candidate has mask (bool H x W aligned to the full input image), score, box_xyxy and area. Its name='box_target' is a generic label, not a recognized object class. The highest predicted mask-quality candidate passing min_score and overlapping the prompt box is returned; score is estimated mask IoU, not object identity confidence. No qualifying mask gives an empty list; RGB/box validation failures raise ValueError and service/model failures raise ToolError.",
         "example": (
@@ -56,9 +55,9 @@ SKILL_TABLE = [
         "version": "1.0.0",
         "implementation": "ExternalPolicySkills.segment_object_text",
         "reference": "src/cap_policy/robotics/capabilities.py#segment_object_text",
-        "model": {"name": "facebook/sam3", "revision": "3c879f39826c281e95690f02c7821c4de09afae7"},
+        "model": {"name": "facebook/sam3.1", "revision": "daa63191845a41281374e725f4c9e51c7a824460"},
         "call": "skills.segment_object_text(observation, description, min_score=0.3)",
-        "purpose": "Segment visible objects directly from an RGB image and a text description using official SAM3 text grounding. No bounding box or language-generation model is needed.",
+        "purpose": "Segment visible objects directly from an RGB image and a text description using official SAM3.1 text grounding. No bounding box or language-generation model is needed.",
         "input": "observation is a camera capture with rgb as uint8 H x W x 3, or that RGB array itself. description is a nonblank string of at most 4096 characters describing the visible target, preferably a concise English noun phrase such as 'yellow banana'. Text is passed unchanged; no translation or instruction reasoning is performed. min_score is a finite number from 0 to 1. Depth and calibration are not required.",
         "returns": "Dictionary with image_size [H,W], image_sha256, prompt_type='text', input_description and instances sorted by descending score. Each instance has mask (bool H x W aligned to the full input image), score, box_xyxy (exclusive right/bottom pixel edges), area and name (the supplied description, not a verified class). Zero, one or multiple instances may match; an empty list means no match. Scores are SAM3 grounding scores, not calibrated identity probabilities. Invalid inputs raise ValueError; model/service failures raise ToolError.",
         "limits": "Does not uniquely identify repeated objects, recover hidden surfaces or output world coordinates. Check ambiguity before acting. Reconstruct geometry only with depth and calibration from the same capture; do not mix camera frames.",
@@ -75,11 +74,11 @@ SKILL_TABLE = [
 EXTERNAL_TOOL_REGISTRY = {
     "sam3": {
         "installation_markers": (
-            "external_tools/SAM3/.venv/bin/python",
-            "external_tools/SAM3/model/sam3.pt",
-            "external_tools/SAM3/model/deployment.json",
+            "external_tools/SAM3.1/.venv/bin/python",
+            "external_tools/SAM3.1/model/sam3.1_multiplex.pt",
+            "external_tools/SAM3.1/model/deployment.json",
         ),
-        "environment": "CAP_SAM3_URL",
+        "environments": ("CAP_SAM31_URL", "CAP_SAM3_URL"),
         "skills": ("segment_object", "segment_object_text"),
         "runtime_adapter": "skillfactory.tools.integration.ExternalPolicySkills",
     },
@@ -226,7 +225,8 @@ def installed_external_tools() -> set[str]:
     for tool_id, registration in EXTERNAL_TOOL_REGISTRY.items():
         markers = registration["installation_markers"]
         local = all((PROJECT_ROOT / marker).is_file() for marker in markers)
-        remote = bool(os.environ.get(registration.get("environment", "")))
+        remote = any(os.environ.get(name) for name in registration.get(
+            "environments", (registration.get("environment", ""),)))
         if local or remote:
             result.add(tool_id)
     return result

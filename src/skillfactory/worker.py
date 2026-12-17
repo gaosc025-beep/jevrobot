@@ -10,7 +10,7 @@ from importlib.metadata import version
 from multiprocessing.connection import Client
 
 
-def main(*, launch_app, run_worker):
+def main(*, launch_app, run_worker, isaacsim_version=None, pass_app=False):
     address, auth, display = sys.argv[1:]
     connection = Client(address, family='AF_UNIX', authkey=bytes.fromhex(auth))
     send_lock = threading.Lock()
@@ -45,16 +45,17 @@ def main(*, launch_app, run_worker):
     app = None
     try:
         from skillfactory.runtime_profile import runtime_versions
-        expected = runtime_versions()['isaacsim']
+        expected = isaacsim_version or runtime_versions()['isaacsim']
+        supported = (expected,) if isinstance(expected, str) else expected
         actual = version('isaacsim')
-        if actual != expected:
-            raise RuntimeError(f'Expected Isaac Sim {expected}; installed {actual}')
+        if actual not in supported:
+            raise RuntimeError(f'Expected Isaac Sim {" or ".join(supported)}; installed {actual}')
         app = launch_app(display == 'headless')
         config = start['config']
         config['_verification_responses'] = responses
         if start['retained']:
             config['_scene_commands'] = commands
-        run_worker(config, start['run_dir'], Events(), stop)
+        run_worker(config, start['run_dir'], Events(), stop, **({'app': app} if pass_app else {}))
     except Exception as exc:  # noqa: BLE001 - preserve initialization failures for the supervisor
         import traceback
         traceback.print_exc()

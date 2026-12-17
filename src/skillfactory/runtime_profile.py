@@ -17,20 +17,20 @@ _VERSIONS = {'isaacsim': '6.0.0.1', 'isaaclab': '0.54.2'}
 
 
 def runtime_versions():
-    profile = os.environ.get('M3_ISAAC_RUNTIME', '6.0')
+    profile = os.environ.get('JEV_ISAAC_RUNTIME', '6.0')
     if profile != '6.0':
-        raise ValueError('M3_ISAAC_RUNTIME must be 6.0; the Isaac 5.1 runtime is no longer used')
+        raise ValueError('JEV_ISAAC_RUNTIME must be 6.0 for this worker')
     return dict(_VERSIONS)
 
 
 def configure_asset_root():
     """Prefer the installed local asset tree; explicit overrides must exist."""
-    value = os.environ.get('M3_ISAAC_ASSET_ROOT')
+    value = os.environ.get('JEV_ISAAC_ASSET_ROOT')
     if not value and not DEFAULT_ASSET_ROOT.is_dir():
         return
     root = Path(value or DEFAULT_ASSET_ROOT).expanduser().resolve()
     if not root.is_dir():
-        raise ValueError(f'M3_ISAAC_ASSET_ROOT is not a directory: {root}')
+        raise ValueError(f'JEV_ISAAC_ASSET_ROOT is not a directory: {root}')
     import carb.settings
 
     carb.settings.get_settings().set('/persistent/isaac/asset_root/cloud', str(root))

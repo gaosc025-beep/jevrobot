@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+from cap_policy.agents.usage import token_usage
+
 
 def response_usage(response):
     if response.get("phase") not in {
@@ -32,6 +34,7 @@ def usage_totals(usages):
               "reported_wire_calls": 0, "fully_reported_wire_calls": 0}
     cached, reasoning = [], []
     for usage in usages:
+        usage = token_usage(usage)
         inputs = _count(usage, "input_tokens", "prompt_tokens")
         outputs = _count(usage, "output_tokens", "completion_tokens")
         if inputs is None and outputs is None:
@@ -40,15 +43,10 @@ def usage_totals(usages):
         result["output_tokens"] += outputs or 0
         result["reported_wire_calls"] += 1
         result["fully_reported_wire_calls"] += inputs is not None and outputs is not None
-        for aliases, field, values in (
-            (("input_tokens_details", "prompt_tokens_details"), "cached_tokens", cached),
-            (("output_tokens_details", "completion_tokens_details"), "reasoning_tokens", reasoning),
-        ):
-            for name in aliases:
-                count = _count(usage.get(name), field)
-                if count is not None:
-                    values.append(count)
-                    break
+        if "cached_tokens" in usage:
+            cached.append(usage["cached_tokens"])
+        if "reasoning_tokens" in usage:
+            reasoning.append(usage["reasoning_tokens"])
     result["cached_tokens"] = sum(cached) if cached else None
     result["reasoning_tokens"] = sum(reasoning) if reasoning else None
     return result

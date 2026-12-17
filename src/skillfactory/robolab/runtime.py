@@ -1,6 +1,7 @@
 """Reuse the CaP worker lifecycle with private RoboLab dependencies."""
 from __future__ import annotations
 
+import os
 from importlib.metadata import version
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,7 +11,6 @@ from skillfactory.robolab.primitives import RoboLabRobotPrimitives
 from cap_policy.runtime import simulation
 from cap_policy.runtime.runtime_support import _write_json
 from skillfactory.compat import bind
-from skillfactory.robolab.checkpoint import RoboLabCheckpoint
 from skillfactory.robolab.environment import CONTROLLER, RoboLabEnvironment
 
 
@@ -21,11 +21,25 @@ def controller_contract(config):
             'translation_scale_m': .05, 'rotation_scale_rad': .5}
 
 
+def record_trajectory(config):
+    """Waypoint inference already records the video, control trace and selected sensor frames."""
+    if config.get('mode') != 'run':
+        return False
+    if 'record_trajectory' in config:
+        return config['record_trajectory']
+    program = config.get('program') or {}
+    waypoint = (program.get('origin') == 'jev_robot'
+                and program.get('id', '').startswith('jev_robot_waypoint_hierarchical_'))
+    return not waypoint or os.environ.get('JEV_RECORD_TRAJECTORY') == '1'
+
+
 def worker_main(config, run_dir, event_queue, stop_event):
+    from skillfactory.robolab.checkpoint import RoboLabCheckpoint
     from skillfactory.tools.integration import policy_skills_factory
 
     def environment(specification):
-        return RoboLabEnvironment(specification, output_dir=Path(run_dir) / 'robolab')
+        return RoboLabEnvironment(specification, output_dir=Path(run_dir) / 'robolab',
+                                  record_scene=config.get('mode') != 'run' or record_trajectory(config))
 
     def write_artifact(path, value):
         if path.name == 'environment.json':
@@ -34,7 +48,9 @@ def worker_main(config, run_dir, event_queue, stop_event):
             value = {**value, 'versions': adapter.version_info(), **adapter.environment_metadata(None)}
             if observation_mode == 'privileged_simulator_state':
                 value['policy_observation_mode'] = observation_mode
-            value['rng'] = {**value['rng'], 'reset_sequence': 'RoboLab reset(seed), no warmup actions',
+            reset_sequence = ('RoboLab reset(seed), then unscored physics until RGB-D and rigid bodies settle'
+                              if 'scene_initialization' in value else 'RoboLab reset(seed), no warmup actions')
+            value['rng'] = {**value['rng'], 'reset_sequence': reset_sequence,
                             'implementation': 'upstream IsaacLab seeded torch/numpy/Python RNGs'}
         _write_json(path, value)
 
@@ -49,7 +65,7 @@ def worker_main(config, run_dir, event_queue, stop_event):
     adapted_episode = bind(namespace['_worker_episode'], namespace=namespace, imports={
         ('cap_policy.runtime.scene_checkpoint', 0): SimpleNamespace(SceneCheckpoint=RoboLabCheckpoint)})
     def recorded_episode(config, run_dir, event_queue, stop_event, retained):
-        if config.get('mode') != 'run' or not config.get('record_trajectory', True):
+        if not record_trajectory(config):
             return adapted_episode(config, run_dir, event_queue, stop_event, retained)
         from skillfactory.recording import RecordingEvents
         from skillfactory.robolab.recording import RecordedRoboLabRobot, RoboLabTrajectoryRecorder

@@ -7,15 +7,15 @@ const waypointStatusNames={
   blocked:"规划受阻",observation_only:"仅补充观察",unverified_claim:"完成声明未通过验收",unknown:"状态未记录"
 };
 const waypointFailureNames={
-  jev_requested_replan:"Jev 请求重新规划当前目标。",unexpected_scene_change:"场景发生变化，原目标已失效。",
+  jev_requested_replan:"小脑请求重新规划当前目标。",unexpected_scene_change:"场景发生变化，原目标已失效。",
   no_local_motion_progress:"连续执行后未观察到有效运动进展。",repeated_finish_rejection:"多次完成声明未通过本地验收。",
   repeated_motor_answer_rejection:"多次电机通道回答未通过检查，未执行这些动作。",
-  stale_jev_answer:"等待 Jev 时状态发生变化，回答已过期。",stale_motor_answer:"等待通道回答时状态发生变化，回答已过期。",
+  stale_jev_answer:"等待小脑时状态发生变化，回答已过期。",stale_motor_answer:"等待通道回答时状态发生变化，回答已过期。",
   plan_rejected:"方案未通过执行前检查。",motion_rejected:"运动方案未通过执行检查。",
   combined_motion_rejected:"组合运动未通过检查。",local_guard_failed:"执行条件不再满足，已停止当前动作。",
   subtask_physics_budget_exhausted:"当前子任务的物理时间预算已用尽。",reobservation_exhausted:"只读补测次数已用尽。",
   path_stopped_before_completion:"路径在达到验收条件前停止。",execution_guard_rejected:"执行前的约束检查未通过。",
-  request_failed:"模型请求失败，未获得可用结果。",planner_blocked:"GPT 无法给出下一步方案。",
+  request_failed:"模型请求失败，未获得可用结果。",planner_blocked:"VLM 无法给出下一步方案。",
   infrastructure_interrupted:"运行进程中断，最终状态未经确认。",task_stopped:"任务已停止，当前目标未完成验收。",
   waypoint_stopped:"任务已停止，当前目标未完成验收。",waypoint_error:"执行发生异常，当前目标未完成验收。",
   waypoint_cancelled:"用户取消了任务，当前目标未完成验收。",
@@ -56,6 +56,21 @@ function waypointStatus(record, sensorOnly=false) {
 function waypointReason(record, sensorOnly=false) {
   const failure=record.failure;
   if (failure) {
+    const rejectionDetail=failure.kind === "plan_rejected" && failure.details;
+    if (rejectionDetail?.kind === "pickup_descent_conflict") {
+      const part={palm:"手掌",finger_plus_y:"正 Y 侧手指",finger_minus_y:"负 Y 侧手指"}[rejectionDetail.part] || "夹爪";
+      const views=Object.keys(rejectionDetail.view_hits || {}).map(key=>({fixed:"固定相机",wrist:"腕部相机"}[key] || key));
+      const target=rejectionDetail.target ? `抓取 ${rejectionDetail.target} 时，` : "";
+      const path=Number.isInteger(rejectionDetail.pose_index) ? `前往第 ${rejectionDetail.pose_index+1} 个路径点时` : "";
+      const source=views.length ? `（${views.join("、")}）` : "";
+      return `${target}${path}${part}净空不足${source}，未执行。`;
+    }
+    const legacyWristTarget=rejectionDetail?.stage === "admission" && typeof rejectionDetail.error === "string"
+      && rejectionDetail.error.match(/^Wrist pickup of (.+?) needs /)?.[1];
+    if (rejectionDetail?.kind === "wrist_measurement_required" || legacyWristTarget) {
+      const target=rejectionDetail.target || legacyWristTarget || "抓取对象";
+      return `${target} 缺少当前腕部掩码和深度，未执行。${rejectionDetail.can_measure === false ? "当前无法补测。" : ""}`;
+    }
     if (failure.kind === "no_local_motion_progress" && failure.details?.cause === "all_channels_held")
       return "多轮中所有运动通道均选择保持，未观察到实际运动进展。";
     if (failure.kind === "no_local_motion_progress" && failure.details?.cause === "servo_no_motion")
@@ -67,7 +82,7 @@ function waypointReason(record, sensorOnly=false) {
       supported_push_height_unresolved:"没有找到同时满足支撑面净空和盘沿接触的推程高度，未执行。",
       supported_push_lookahead_unresolved:"预测停点未找到可达的后续推程，未执行。"};
     const preflight=failure.kind === "plan_rejected" && failure.details?.violations?.find(item=>preflightNames[item.type]);
-    const rejectionNames={protocol:"GPT 返回格式或动作契约未通过检查，未执行。",
+    const rejectionNames={protocol:"VLM 返回格式或动作契约未通过检查，未执行。",
       preflight:"方案未通过预检，未执行。",admission:"方案无法推进当前目标，未执行。"};
     const rejection=failure.kind === "plan_rejected" && rejectionNames[failure.details?.stage];
     const explanation=(preflight && preflightNames[preflight.type]) || rejection || waypointFailureNames[failure.kind]
@@ -89,11 +104,11 @@ function waypointReason(record, sensorOnly=false) {
     ? "视觉目标判断满足，当前 WP 未单独验收；这不是官方成功判定，官方评分在执行结束后独立记录。"
     : "官方任务目标已通过，流程直接结束；当前 WP 未单独完成验收。";
   if (record.status === "observation_only") return "本次只补充观察信息，没有执行运动目标。";
-  if (record.status === "planning") return "正在等待 GPT 返回方案，尚未执行。";
+  if (record.status === "planning") return "正在等待 VLM 返回方案，尚未执行。";
   if (record.status === "cancelled") return "用户取消了任务，当前目标未完成验收。";
   if (record.status === "interrupted") return "运行中断，最终状态未经确认。";
   if (record.status === "active") return record.snapshot?.completion_result === true
-    ? "完成条件已满足，等待 Jev 提交完成并通过本地复核。" : "完成条件尚未满足，正在执行。";
+    ? "完成条件已满足，等待小脑提交完成并通过本地复核。" : "完成条件尚未满足，正在执行。";
   return "未记录具体原因，不能据此认定 WP 已完成。";
 }
 function waypointCondition(condition={}) {
@@ -176,11 +191,12 @@ function renderWaypointObservations(detail, containerId, observations, imageRoot
     const frame = document.createElement("div");
     const current = observation.waypoint_id === currentId;
     const phase = observation.capture_phase === "before" ? "执行前" : "执行后";
+    const camera = {fixed: "第三视角", wrist: "腕部相机"}[observation.camera];
     const [width, height] = observation.image_size || [4, 3];
     figure.dataset.waypointId = observation.waypoint_id;
     figure.dataset.capturePhase = observation.capture_phase;
     figure.setAttribute("aria-current", String(current));
-    caption.textContent = `${observation.waypoint_id} · ${phase}${current ? " · 当前" : ""} · v${observation.reference_version} · ${observation.instruction || ""}`;
+    caption.textContent = `${observation.waypoint_id} · ${phase}${camera ? ` · ${camera}` : ""}${current ? " · 当前" : ""} · v${observation.reference_version} · ${observation.instruction || ""}`;
     frame.className = "waypoint-observation-image";
     frame.style.aspectRatio = `${width} / ${height}`;
 
@@ -292,7 +308,7 @@ function waypointDecisionFeedback(entry, record, activeRun) {
   }
   const failed=entry.requests.find(request=>["failed","cancelled","interrupted"].includes(request.status));
   if (failed) return {failed:"请求失败",cancelled:"已取消",interrupted:"已中断"}[failed.status];
-  if (entry.requests.some(request=>request.status === "running")) return activeRun ? "等待 Jev 返回" : "请求已中断";
+  if (entry.requests.some(request=>request.status === "running")) return activeRun ? "等待小脑返回" : "请求已中断";
   if (entry.choice === "finish") return "已提交局部完成";
   if (entry.choice === "replan") return "请求重新规划";
   if (entry.choice === "reobserve") return "请求补充观测";
@@ -319,7 +335,7 @@ function renderWaypointDecisions(detail, record, activeRun) {
   }
   if (!body.children.length) {
     const tr=document.createElement("tr"), cell=document.createElement("td");
-    cell.colSpan=5; cell.className="muted"; cell.textContent="尚无 Jev 动作决策"; tr.append(cell); body.append(tr);
+    cell.colSpan=5; cell.className="muted"; cell.textContent="尚无小脑动作决策"; tr.append(cell); body.append(tr);
   }
   table.append(head,body); container.append(table); return container;
 }
@@ -432,7 +448,7 @@ function renderWaypointRecords(detail, records) {
     entry.className="waypoint-record"; entry.dataset.waypointId=record.id;
     const activeRun=["initializing","queued","running","stopping"].includes(detail.run.status);
     const live=activeRun && ["active","planning"].includes(record.status);
-    const signature=JSON.stringify([record,waypointDecisionRows(detail,record),detail.run.status,detail.report?.use_simulator_truth,waypointOfficialCompletion(detail.report),detail.waypoint_observations?.filter(item=>item.waypoint_id === record.id),live ? Math.floor(Date.now()/1000) : null]);
+    const signature=JSON.stringify([detail.run.id,decisionName(detail),record,waypointDecisionRows(detail,record),detail.run.status,detail.report?.use_simulator_truth,waypointOfficialCompletion(detail.report),detail.waypoint_observations?.filter(item=>item.waypoint_id === record.id),live ? Math.floor(Date.now()/1000) : null]);
     if (entry.dataset.signature === signature) return entry;
     entry.dataset.signature=signature;
     const openParts=new Set([...entry.querySelectorAll("details[data-part][open]")].map(node=>node.dataset.part));
@@ -478,8 +494,8 @@ function renderWaypointRecords(detail, records) {
     const completed=snapshot.completion_result === true ? "已满足" : snapshot.completion_result === false ? "未满足" : "未记录";
     expanded.append(waypointDefinition([
       ["完成条件",completed],["WP 用时",waypointDuration(record.task_seconds)],
-      ["GPT 用时",waypointDuration(record.gpt_task_seconds)],
-      ["Jev 用时",waypointDuration(record.jev_task_seconds)],
+      ["VLM 用时",waypointDuration(record.gpt_task_seconds)],
+      ["小脑用时",waypointDuration(record.jev_task_seconds)],["小脑模型",decisionName(detail)],
       ["物理时间",waypointDuration(record.physics_seconds)],["开始时间 · UTC+8",waypointTimestamp(record.started_at)],
       ["激活时间 · UTC+8",waypointTimestamp(record.activated_at)],["结束时间 · UTC+8",record.finished_at ? waypointTimestamp(record.finished_at)
         : ["active","planning"].includes(record.status) ? "尚未结束" : "未记录"]
@@ -510,7 +526,7 @@ function renderWaypointRecords(detail, records) {
     for (const request of record.requests || []) {
       const row=document.createElement("div"); row.className="waypoint-request";
       const title=document.createElement("strong"), time=document.createElement("span"), duration=document.createElement("span"), result=document.createElement("span");
-      title.textContent=`${request.provider === "gpt" ? "GPT" : "Jev"} · ${waypointPhaseNames[request.phase] || request.phase || "请求"}`;
+      title.textContent=`${request.provider === "gpt" ? "VLM" : "小脑"} · ${waypointPhaseNames[request.phase] || request.phase || "请求"}`;
       time.textContent=`${waypointTimestamp(request.started_at)} → ${request.finished_at ? waypointTimestamp(request.finished_at) : request.status === "running" ? "进行中" : "未记录"}`;
       time.title="请求开始和结束时间 · UTC+8";
       const running=["initializing","queued","running","stopping"].includes(detail.run.status) && request.status === "running";
@@ -561,14 +577,16 @@ function renderWaypoint(detail) {
   const facts=observation?.facts || {}, timing=report.timing || {};
   const activeRun=["initializing","queued","running","stopping"].includes(detail.run.status);
   $("state-title").textContent="任务概览";
-  $("state-source").textContent="本次任务累计";
+  const cold=detail.execution?.decision_load_seconds ?? report.decision_load_seconds;
+  $("state-source").textContent=`本次任务累计 · 小脑 ${decisionName(detail)}`
+    + (cold>0 ? ` · 启动加载 ${waypointDuration(cold)}（单列）` : "");
   $("state-facts").classList.add("waypoint-timing-facts");
   $("state-facts").replaceChildren(...[
     ["任务结果",detail.run.status === "preview_ready" ? "场景就绪" : report.completion?.verified === true ? (!waypointOfficialCompletion(report)
       ? "视觉验收通过 · 官方评分另列" : "已完成 · 官方目标通过") : activeRun ? "进行中" : report.status === "cancelled" ? "已取消 · 未完成" : report.status === "interrupted" ? "已中断 · 最终状态未知" : "已停止 · 未完成"],
     [timing.task_timing_source === "estimated" ? "任务耗时 · 估算" : "任务耗时",
       activeRun && timing.task_seconds == null ? "等待首个成功请求" : waypointDuration(timing.task_seconds)],
-    ["GPT 用时",waypointDuration(timing.gpt_task_seconds)],["Jev 用时",waypointDuration(timing.jev_task_seconds)],
+    ["VLM 用时",waypointDuration(timing.gpt_task_seconds)],["小脑用时",waypointDuration(timing.jev_task_seconds)],
     ["物理时间",waypointDuration(timing.physics_seconds)]
   ].map(([key,value])=>fact(key,value)));
   const raw=waypointDuration(timing.workflow_seconds ?? detail.run.duration_s);
@@ -607,12 +625,12 @@ function renderWaypoint(detail) {
     ["观测来源",truth === false ? "视觉 + 深度 + 编码器" : truth === true ? "模拟器真值" : "未记录"],
     ...(report.use_simulator_truth === false ? [["完成依据",waypointOfficialCompletion(report) ? "官方成功布尔值（不读取物体真值）" : "当前视觉与传感器测量（非官方判定）"],
       ["独立评分",report.false_completion === true ? "视觉声称完成，官方未通过" : report.independent_task_success === true ? "官方独立评分通过" : "未通过或尚未评分"]] : []),
-    ["GPT 模型",report.gpt?.model || detail.execution?.gpt_model || "未调用"],
-    ["GPT 强度",report.gpt?.reasoning_effort || detail.execution?.gpt_reasoning_effort || "默认"],
-    ["GPT 输入用量",`${formatTokenCount(report.gpt?.input_tokens)} token`],
-    ["GPT 输出用量",`${formatTokenCount(report.gpt?.output_tokens)} token`],
-    ["Jev 输入用量",`${formatTokenCount(report.input_tokens)} token`],
-    ["Jev 输出用量",`${formatTokenCount(report.output_tokens)} token`],
+    ["VLM 模型",report.gpt?.model || detail.execution?.gpt_model || "未调用"],
+    ["VLM 强度",report.gpt?.reasoning_effort || detail.execution?.gpt_reasoning_effort || "默认"],
+    ["VLM 输入用量",`${formatTokenCount(report.gpt?.input_tokens)} token`],
+    ["VLM 输出用量",`${formatTokenCount(report.gpt?.output_tokens)} token`],
+    ["小脑输入用量",`${formatTokenCount(report.input_tokens)} token`],
+    ["小脑输出用量",`${formatTokenCount(report.output_tokens)} token`],
     ["Episode",report.episode_id || "未记录"],["TaskSpec",report.task_spec_hash || "未记录"]
   ].map(([key,value])=>fact(key,value)));
   $("control-action").textContent=selectedChoice;

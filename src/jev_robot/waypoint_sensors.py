@@ -54,7 +54,7 @@ def observation_sources():
     return {"default_use_simulator_truth": False,
             "simulator_truth": {"profile": TRUTH_PROFILE, "available": True},
             "robot_sensors": {"profile": SENSOR_PROFILE,
-                "builtin_adapter": "rgbd_sam3_encoders", "available": True,
+                "builtin_adapter": "rgbd_sam31_encoders", "available": True,
                 "segmentation_configured": external_tool_enabled("sam3"),
                 "adapter_configured": bool(os.getenv(ADAPTER_ENV, "").strip())}}
 
@@ -137,9 +137,11 @@ class SensorWaypointRobot:
     waypoint_observation_source = "robot_sensors"
 
     def __init__(self, adapter=None, *, clock=time.monotonic, read_task_success=None, official_instruction=None,
-                 preflight_advisory=False, container_placement_guard_enabled=True):
+                 official_task_completion_only=False, relax_closed_jaw_invariants=False):
         if read_task_success is not None and not callable(read_task_success):
             raise TypeError("Official task success must be an optional Boolean reader")
+        if official_task_completion_only and read_task_success is None:
+            raise ValueError("Official-only task completion requires a Boolean reader")
         if adapter is None:
             reference = require_sensor_adapter()
             if reference is None:
@@ -150,15 +152,13 @@ class SensorWaypointRobot:
             if not callable(getattr(adapter, method, None)):
                 raise JevError(f"Waypoint sensor adapter is missing {method}")
         self.adapter, self.clock = adapter, clock
-        self.waypoint_preflight_advisory = preflight_advisory
-        self.waypoint_container_placement_guard_enabled = container_placement_guard_enabled
+        self.waypoint_official_task_completion_only = official_task_completion_only
+        self.relax_closed_jaw_invariants = relax_closed_jaw_invariants
         self.spec = None
         self.ledger = EventLedger()
-        self.last_sample = None
         self.observation_id = 0
-        self.last_observation = None
         self._read_task_success = read_task_success
-        self._official_instruction = official_instruction
+        self._official_instruction = None if official_task_completion_only else official_instruction
         self.waypoint_task_success_source = "official_task_success_boolean" if read_task_success else None
 
     def configure_waypoint_sensors(self, **kwargs):
@@ -170,12 +170,23 @@ class SensorWaypointRobot:
         inputs = getattr(self.adapter, "model_inputs", None)
         return inputs() if inputs is not None else {"state": {}, "images": [], "rgb": None}
 
-    def waypoint_operation_families(self):
-        return getattr(self.adapter, "operation_families", None)
+    def waypoint_visual_inputs(self):
+        inputs = getattr(self.adapter, "visual_inputs", None)
+        return inputs() if inputs else self.waypoint_sensor_inputs()
 
-    def waypoint_visual_capture(self):
+    def waypoint_sorting_search(self, container):
+        search = getattr(self.adapter, "sorting_search", None)
+        return search(container) if search else None
+
+    def waypoint_pickup_planning(self, *, sorting_targets=None):
+        planner = getattr(self.adapter, "pickup_planning", None)
+        if not planner:
+            return {}
+        return planner(sorting_targets=sorting_targets) if sorting_targets is not None else planner()
+
+    def waypoint_visual_capture(self, camera="fixed"):
         capture = getattr(self.adapter, "waypoint_visual_capture", None)
-        return capture() if callable(capture) else None
+        return capture(camera) if callable(capture) else None
 
     def prepare_waypoint_sensors(self):
         prepare = getattr(self.adapter, "prepare_observation", None)
@@ -183,7 +194,11 @@ class SensorWaypointRobot:
 
     def waypoint_sensor_questions(self):
         questions = getattr(self.adapter, "evidence_questions", None)
-        return questions() if questions is not None else {}
+        if questions is None:
+            return {}
+        if self.waypoint_official_task_completion_only:
+            return questions(placement_only=True)
+        return questions()
 
     def apply_waypoint_sensor_evidence(self, answers):
         apply = getattr(self.adapter, "apply_evidence", None)
@@ -221,13 +236,16 @@ class SensorWaypointRobot:
         if not spec.metrics["task.success"].source.startswith("sensor_verifier/"):
             raise ValueError("Task success requires a registered sensor verifier, not TCP arrival or model completion")
         self.spec = spec
+        self.spec_hash = spec.fingerprint
         return spec.model_dump()
 
     def read_waypoint_monitor_observation(self):
         return self.read_waypoint_observation(monitor=True)
 
     def select_waypoint_motion_reader(self, active):
-        if (self._read_task_success is None or not callable(getattr(self.adapter, "read_motion_feedback", None))
+        # Encoders, safety and the official result are still sampled every control tick.
+        if (self._read_task_success is None
+                or not callable(getattr(self.adapter, "read_motion_feedback", None))
                 or active.needs_visual_motion_samples(self.spec.events)):
             return self.read_waypoint_monitor_observation
         return partial(self.read_waypoint_observation, monitor=True, motion_feedback=True)
@@ -257,11 +275,11 @@ class SensorWaypointRobot:
             item = sample.facts.get(name)
             availability, value = "unknown", None
             if item is not None:
-                if item.source != definition.source or not _source_allowed(item.source):
+                if item.source != definition.source:
                     raise ValueError("Sensor fact provenance differs from its registered source: " + name)
                 availability, value = item.availability, item.value
-                if availability == "stale":
-                    availability = "known" if value is not None else "unknown"
+                if item.expires_at < sample.captured_at:
+                    availability = "stale"
                 if availability == "known" and not _metric_value(value, definition):
                     raise ValueError("Sensor fact has invalid type or nonfinite values: " + name)
             facts[name] = {"entity_id": definition.entity_id, "unit": definition.unit,
@@ -289,6 +307,8 @@ class SensorWaypointRobot:
         for name, shape in sample.geometry.items():
             if not _source_allowed(shape.source):
                 raise ValueError("Invalid sensor geometry provenance")
+            if shape.expires_at < sample.captured_at:
+                continue
             bounds = np.asarray(shape.bounds_world_m)
             if bounds.shape != (2, 3) or not np.isfinite(bounds).all() or np.any(bounds[0] > bounds[1]):
                 raise ValueError("Invalid visible-surface bounds")
@@ -297,9 +317,10 @@ class SensorWaypointRobot:
         self.observation_id += 1
         observation = {"episode_id": sample.episode_id, "observation_id": self.observation_id,
             "physics_step": sample.sequence, "sim_seconds": sample.elapsed_seconds,
-            "monitor_interval_seconds": sample.monitor_interval_seconds, "task_spec_hash": self.spec.fingerprint,
+            "monitor_interval_seconds": sample.monitor_interval_seconds,
+            "task_spec_hash": self.spec_hash if monitor else self.spec.fingerprint,
             "source": self.spec.source, "facts": facts, "frames": frames, "geometry": geometry,
-            "geometry_contract": copy.deepcopy(SENSOR_GEOMETRY_CONTRACT),
+            "geometry_contract": SENSOR_GEOMETRY_CONTRACT.copy(),
             "robot": {"joint_positions": feedback.joint_positions, "joint_velocities": feedback.joint_velocities,
                 "gripper_positions": feedback.gripper_positions, "gripper_velocities": feedback.gripper_velocities,
                 "tool": self.spec.tool, "motion_limits": {}},
@@ -318,7 +339,6 @@ class SensorWaypointRobot:
             observation["sensor_capture_sha256"] = digest
         self.ledger.sample(observation, self.spec.events)
         observation["events"] = copy.deepcopy(self.ledger.entries)
-        self.last_sample, self.last_observation = sample.model_copy(deep=True), copy.deepcopy(observation)
         return observation
 
     def validate_waypoint_response(self, before, after):
@@ -330,10 +350,22 @@ class SensorWaypointRobot:
             self.adapter.query(request)
         return self.read_waypoint_observation()
 
+    def measure_waypoint_surface(self, request, capture):
+        return self.adapter.measure_surface(request, capture)
+
+    def measure_wrist_pickup(self, target, capture):
+        return self.adapter.measure_wrist_pickup(target, capture)
+
     def set_waypoint_contact_profile(self, reference):
         if reference is not None and reference not in self.spec.contact_profiles:
             raise ValueError("Unregistered sensor contact profile")
         self.adapter.set_contact_profile(reference)
+
+    def select_waypoint_arm(self, side):
+        select = getattr(self.adapter, "select_arm", None)
+        if not callable(select):
+            raise ValueError("Sensor adapter cannot select an arm")
+        return select(side)
 
     def execute_waypoint_motion(self, motion):
         current = self.read_waypoint_observation()
@@ -344,6 +376,10 @@ class SensorWaypointRobot:
     def preview_waypoint_path(self, poses):
         preview = getattr(self.adapter, "preview_path", None)
         return None if preview is None else preview(poses)
+
+    def pickup_descent_conflict(self, active, measurement=None):
+        check = getattr(self.adapter, "pickup_descent_conflict", None)
+        return check(active, measurement) if check else None
 
     def preview_waypoint_transit_path(self, poses):
         preview = getattr(self.adapter, "preview_transit_path", self.preview_waypoint_path)
@@ -377,4 +413,4 @@ def record_sensor_evaluation(run_path, evaluation):
     report["independent_evaluation"] = {**evaluation, "controller_access": success_bit,
         **({"controller_access_fields": ["task_success"]} if success_bit else {})}
     report["false_completion"] = (not evaluation["task_success"]) if report["status"] == "completed" else None
-    _write_json(path, report)
+    _write_json(path, report, compact=True)

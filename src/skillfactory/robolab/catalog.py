@@ -16,6 +16,8 @@ ROBO_LAB_VERSION = '0.3.1'
 ISAAC_LAB_VERSION = '0.54.2'
 CATALOG_PATH = PACKAGE_ROOT / 'assets/robolab_catalog.json'
 DEFAULT_SOURCE = PROJECT_ROOT / 'external_tools/source/RoboLab'
+DIFFICULTY_LEVELS = ('simple', 'moderate', 'complex')
+UPSTREAM_METADATA = Path('robolab/tasks/_metadata/task_metadata.json')
 
 
 def source_root(value=None) -> Path:
@@ -53,6 +55,16 @@ def validate_source(value=None) -> Path:
 
 def build_catalog(root: Path) -> dict:
     """Extract public language/task metadata from trusted source, never execute it."""
+    difficulty = {}
+    for row in json.loads((root / UPSTREAM_METADATA).read_text()):
+        task_file = Path('robolab/tasks') / row['filename']
+        if task_file.parent != Path('robolab/tasks/benchmark'):
+            continue
+        key = (task_file.as_posix(), row['task_name'])
+        if key in difficulty or row['difficulty_label'] not in DIFFICULTY_LEVELS:
+            raise ValueError(f'Invalid RoboLab difficulty metadata: {key}')
+        difficulty[key] = {field: row[field] for field in ('difficulty_label', 'difficulty_score')}
+
     entries = []
     for path in sorted((root / 'robolab/tasks/benchmark').glob('*.py')):
         tree = ast.parse(path.read_text(), filename=str(path))
@@ -89,13 +101,20 @@ def build_catalog(root: Path) -> dict:
                 raise ValueError(f'{path}: task has no default instruction')
             if not values.get('success_terms'):
                 raise ValueError(f'{path}: task has no recognized official success terms')
+            task_file = path.relative_to(root).as_posix()
+            task_difficulty = difficulty.pop((task_file, node.name), None)
+            if task_difficulty is None:
+                raise ValueError(f'{path}: missing official difficulty for {node.name}')
             entries.append({
-                'task_class': node.name, 'task_file': str(path.relative_to(root)),
+                'task_class': node.name, 'task_file': task_file,
                 'instructions': instructions, 'scene_file': values['scene_file'],
                 'episode_length_s': values.get('episode_length_s', 60),
                 'success_terms': values['success_terms'],
                 'attributes': values.get('attributes', []),
+                **task_difficulty,
             })
+    if difficulty:
+        raise ValueError(f'Unmatched RoboLab difficulty metadata: {sorted(difficulty)}')
     names = [entry['task_class'] for entry in entries]
     if not names or len(names) != len(set(names)):
         raise ValueError('Empty or duplicate RoboLab benchmark task catalog')
@@ -110,21 +129,28 @@ def catalog() -> dict:
     return value
 
 
+def benchmark_metadata(entry: dict) -> dict:
+    return {**entry, 'suite': 'robolab_' + entry['difficulty_label'], 'revision': REVISION}
+
+
 def tasks(*, instruction_type='default') -> list[dict]:
     if instruction_type not in {'default', 'specific', 'vague'}:
         raise ValueError('instruction_type must be default, specific or vague')
     result = []
-    for entry in catalog()['tasks']:
+    entries = sorted(catalog()['tasks'], key=lambda entry: DIFFICULTY_LEVELS.index(entry['difficulty_label']))
+    for entry in entries:
+        benchmark = benchmark_metadata(entry)
         language = entry['instructions'].get(instruction_type, entry['instructions']['default'])
         result.append({
             'id': 'robolab_' + entry['task_class'], 'dataset': 'robolab',
             'title': 'RoboLab · ' + entry['task_class'],
             'description': language, 'language': language, 'robot': 'Franka Panda',
-            'default_seed': 7, 'requires_program': True, 'suite': 'RoboLab-120',
+            'default_seed': 7, 'requires_program': True, 'suite': benchmark['suite'],
+            'suite_label': 'RoboLab ' + entry['difficulty_label'].title(),
             'camera_name': 'agentview',
             'max_steps': int(entry['episode_length_s'] * 20) + 100,
-            'success_description': 'RoboLab 官方 success / success_* termination；保持官方任务与时间限制。',
-            'benchmark': {'suite': 'RoboLab-120', **entry, 'revision': REVISION},
+            'success_description': '按 RoboLab 官方 success / success_* 条件判定，已禁用官方仿真时限。',
+            'benchmark': benchmark,
             'environment': {'adapter': 'robolab', 'task_class': entry['task_class'],
                             'instruction_type': instruction_type},
         })

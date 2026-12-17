@@ -1,0 +1,17 @@
+[connection]
+source = "direct"
+base_url = "https://api.deepseek.com"
+allow_base_url_override = false
+wire_api = "responses"
+api_key_env = "DEEPSEEK_API_KEY"
+api_key_file = "apikey.txt"
+model = "deepseek-flash"
+trust_env = true
+web_search = "off"
+
+[models]
+catalog_file = "models.json"
+
+[planner]
+enabled = true
+supports_images = true

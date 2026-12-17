@@ -10,13 +10,12 @@ import hashlib
 import json
 import time
 import uuid
-from collections import Counter, deque
-from concurrent.futures import ThreadPoolExecutor
+from collections import Counter, defaultdict, deque
+from functools import cached_property
 from typing import Annotated, Literal
 
 import numpy as np
 from pydantic import Field, ValidationError, model_validator
-from pydantic.json_schema import SkipJsonSchema
 from scipy.ndimage import maximum_filter
 from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
@@ -26,33 +25,39 @@ from cap_policy.robotics.perception import unproject_depth
 from cap_policy.runtime.runtime_support import CONTROL_HZ, _jsonable, _write_json
 from jev_robot.client import JevError
 from jev_robot.understanding import TaskInterpreter
-from jev_robot.waypoint_schema import ObservationRequest, StrictModel
+from jev_robot.waypoint_context import match_pickup_description
+from jev_robot.waypoint_schema import ARM_SELECTION, ObservationRequest, StrictModel
 from jev_robot.waypoint_sensor_placement import (
-    POST_RELEASE_NEGATIVE_MARGIN, PlacementReleaseEvidence, PostReleaseViewReview, withdrew_after_release,
+    MEASUREMENT_TOLERANCE_M, POST_RELEASE_NEGATIVE_MARGIN, PlacementReleaseEvidence, PostReleaseViewReview,
+    visible_placement_gap, withdrew_after_release,
 )
 from jev_robot.waypoint_sensor_prompts import (
     GOAL_DISTRIBUTION_TOLERANCE, SCENE_CORRECTION_SYSTEM, SCENE_SYSTEM, goal_questions,
 )
 from jev_robot.waypoint_sensor_views import (
-    capture_digest, image_board, registration_details, target_details, validate_capture, view_packet,
-    wrist_opening_detail,
+    capture_digest, goal_details, image_board, projected_depth_support, validate_capture, view_packet,
 )
 from jev_robot.waypoint_sensor_geometry import (
-    coherent_depth_mask, mask_window, measured_surface_planes, spatial_surface_samples,
+    coherent_depth_mask, mask_window, measured_surface_planes, points_in_bounds, spatial_surface_samples,
+    tracked_depth_support,
 )
-from jev_robot.waypoint_sensor_tool import PALM_PAYLOAD_EDGE_M, first_observed_palm_descent
+from jev_robot.waypoint_sensor_tool import (
+    PALM_PAYLOAD_EDGE_M, panda_hand_overlap, panda_pickup_self_mask, pickup_segments, pickup_target, robolab_pickup_conflict,
+)
+from jev_robot.waypoint_sensor_pickup import checked_pickup_routes, pickup_context, pickup_depth_floor, pickup_obstacles
+from jev_robot.waypoint_sensor_mug import mug_goal
 from jev_robot.waypoint_sensors import (
-    SENSOR_GEOMETRY_CONTRACT,
     RobotFeedback,
     SensorFact,
     SensorSample,
     VisibleBounds,
 )
-from jev_robot.waypoint_skills import OperationFamily, closure_goals, hinged_closure_target
+from jev_robot.waypoint_skills import closure_goals, hinged_closure_target
 from jev_robot.waypoint_task import Entity, Metric, TaskSpec, container_placement_relations
 from jev_robot.waypoint_tactile import (
     FINGER_CONTACT_METRICS, FINGER_CONTACT_SEMANTICS, FINGER_CONTACT_SOURCE, finger_contact_values,
 )
+from skillfactory.tools.segmentation import ToolError, validate_box
 
 
 class SceneEntity(StrictModel):
@@ -90,6 +95,17 @@ class SensorScene(StrictModel):
     entities: list[SceneEntity] = Field(max_length=16)
     goals: list[VisualGoal] = Field(max_length=16)
     blocked_reason: str | None = Field(min_length=1, max_length=1000)
+
+    @cached_property
+    def planning_entities(self):
+        """Goal surfaces and their mechanical references need detailed geometry."""
+        names = {name for goal in self.goals for name in goal.entity_ids}
+        parents = {item.id: item.parent_id for item in self.entities}
+        for name in tuple(names):
+            while parent := parents[name]:
+                names.add(parent)
+                name = parent
+        return names
 
     @model_validator(mode="after")
     def bindings(self):
@@ -148,10 +164,6 @@ class PixelSensorScene(StrictModel):
     entities: list[PixelSceneEntity] = Field(max_length=16)
     goals: list[VisualGoal] = Field(max_length=16)
     blocked_reason: str | None = Field(min_length=1, max_length=1000)
-    operation_families: Annotated[list[OperationFamily], Field(max_length=1)] | SkipJsonSchema[None] = Field(
-        default=None, description="Specialized skill hint only. Use turning for required object or control "
-        "rotation/pivoting. Power state alone does not imply rotation. Omit incidental or negated actions "
-        "and gripper orientation alone. Return [] for tasks without target rotation.")
 
     @classmethod
     def model_json_schema(cls, **kwargs):
@@ -221,37 +233,38 @@ class PixelSensorScene(StrictModel):
 
 def measured_geometry(frame, mask, *, cloud=None, detailed=True):
     """Backproject an aligned mask into compact, explicitly visible geometry."""
-    rgb, depth = np.asarray(frame["rgb"]), np.asarray(frame["depth_m"])
     calibration = validate_capture(frame)
+    depth = np.asarray(frame["depth_m"])
     mask = np.asarray(mask)
-    if mask.dtype != bool or rgb.shape[:2] != depth.shape or depth.shape != mask.shape:
+    if mask.dtype != bool or depth.shape != mask.shape:
         raise JevError("RGB, segmentation and depth must come from the same aligned capture")
     if cloud is None:
         cloud = unproject_depth(depth, calibration)
+    return _measure_surface(depth, cloud, mask, calibration, detailed)
+
+
+def _measure_surface(depth, cloud, mask, calibration, detailed):
     window = mask_window(mask)
     mask, depth, cloud = mask[window], depth[window], cloud[window]
-    rows, columns = np.nonzero(mask)
-    mask_pixels = len(rows)
-    masked_depth = depth[rows, columns]
-    usable = (np.isfinite(cloud[rows, columns]).all(axis=1) & np.isfinite(masked_depth)
-              & (masked_depth > calibration.near_m) & (masked_depth < calibration.far_m))
-    valid = np.zeros(mask.shape, bool)
-    valid[rows[usable], columns[usable]] = True
+    valid = mask & (depth > calibration.near_m) & (depth < calibration.far_m)
     valid, quality = coherent_depth_mask(valid, cloud)
-    points = cloud[valid]
+    return _surface_stats(cloud, valid, cloud[valid], window, int(np.count_nonzero(mask)), quality, detailed)
+
+
+def _surface_stats(cloud, valid, points, window, mask_pixels, quality, detailed):
+    """Use one filtered support for measurement, quality and visible geometry."""
     if len(points) < 30:
         raise JevError("Visual target has fewer than 30 valid aligned depth pixels")
-    position = np.median(points, axis=0)
-    bounds = np.percentile(points, [2, 98], axis=0)
+    low, position, high = np.percentile(points, [2, 50, 98], axis=0)
     result = {
         "position": position.tolist(),
-        "bounds": bounds.tolist(),
+        "bounds": [low.tolist(), high.tolist()],
         "coordinate_frame": "world",
         "mask_pixels": mask_pixels,
         "depth_points": int(len(points)),
-        "depth_valid_ratio": float(len(points) / max(mask_pixels, 1)),
+        "depth_valid_ratio": len(points) / mask_pixels,
         "mask_box_xyxy_pixels": [window[1].start, window[0].start, window[1].stop, window[0].stop],
-        "visible_extent_world_m": (bounds[1] - bounds[0]).tolist(),
+        "visible_extent_world_m": (high - low).tolist(),
         "depth_filter": quality,
         "geometry_detail": "planning" if detailed else "control_monitor",
     }
@@ -259,8 +272,6 @@ def measured_geometry(frame, mask, *, cloud=None, detailed=True):
         return result
     eigenvalues, axes = np.linalg.eigh(np.cov(points, rowvar=False, ddof=0))
     return {**result,
-        "visible_surface_mad_world_m": (1.4826 * np.median(np.abs(points - position), axis=0)).tolist(),
-        "optical_depth_quantiles_m": np.percentile(depth[valid], [2, 50, 98]).tolist(),
         "surface_samples_world_m": spatial_surface_samples(points).tolist(),
         "surface_planes": measured_surface_planes(valid, cloud),
         "visible_principal_axes_world": axes.T.tolist(),
@@ -273,30 +284,41 @@ def _mask_iou(left, right):
     return intersection / np.count_nonzero(left | right) if intersection else 0.
 
 
-def _pixel_flow(source, target):
-    """Estimate motion cheaply; return flow in the native camera's pixel units."""
-    import cv2
+def _surface_matches(previous, previous_rgb, current, current_rgb):
+    """Match measured 3-D points for motion evidence, never for mask propagation."""
+    if min(len(previous), len(current)) < 30:
+        return previous[:0], current[:0]
 
-    height, width = source.shape
-    scale = min(1., 512 / max(height, width))
-    flow_width, flow_height = round(width * scale), round(height * scale)
-    if scale < 1:
-        source = cv2.resize(source, (flow_width, flow_height), interpolation=cv2.INTER_AREA)
-        target = cv2.resize(target, (flow_width, flow_height), interpolation=cv2.INTER_AREA)
-    flow = cv2.calcOpticalFlowFarneback(source, target, None, .5, 3, 15, 3, 5, 1.2, 0)
-    if scale < 1:
-        flow = cv2.resize(flow, (width, height), interpolation=cv2.INTER_LINEAR)
-        flow *= np.array([width / flow_width, height / flow_height], dtype=np.float32)
-    return flow
+    def sample(points, colors):
+        take = np.linspace(0, len(points) - 1, min(1536, len(points)), dtype=int)
+        return points[take], colors[take].astype(float) * (.01 / 35)
 
-
-def _tracking_window(masks, shape, padding=48):
-    windows = [window for mask in masks.values() if (window := mask_window(mask))[0].stop > window[0].start]
-    if not windows:
-        return np.s_[:, :]
-    return tuple(slice(max(0, min(window[axis].start for window in windows) - padding),
-                       min(size, max(window[axis].stop for window in windows) + padding))
-                 for axis, size in enumerate(shape))
+    previous, colors_before = sample(previous, previous_rgb)
+    current, colors_now = sample(current, current_rgb)
+    old_features, new_features = np.c_[previous, colors_before], np.c_[current, colors_now]
+    old_tree, new_tree = cKDTree(old_features), cKDTree(new_features)
+    best_before, best_now, best_cost = previous[:0], current[:0], np.inf
+    # Try stationary alignment first; a centroid can move when a mask is partially occluded.
+    for translated in (False, True):
+        if translated and best_cost <= .001:
+            break
+        shift = np.median(current, axis=0) - np.median(previous, axis=0) if translated else np.zeros(3)
+        if translated and not shift.any():
+            break
+        offset = np.r_[shift, [0.] * 3]
+        distances, nearest = new_tree.query(old_features + offset, distance_upper_bound=.01)
+        _, reverse = old_tree.query(new_features - offset, distance_upper_bound=.01)
+        source = np.flatnonzero(np.isfinite(distances))
+        source = source[reverse[nearest[source]] == source]
+        if len(source) < max(30, .2 * min(len(previous), len(current))):
+            continue
+        # Mutual matches enforce unique support in both captures. Penalize missing
+        # support and prefer stationary alignment for nearly indistinguishable fits.
+        cost = float(np.median(distances[source])) + .01 * (
+            1 - len(source) / min(len(previous), len(current))) + .001 * bool(shift.any())
+        if cost < best_cost:
+            best_before, best_now, best_cost = previous[source], current[nearest[source]], cost
+    return best_before, best_now
 
 
 class SceneMaskRegistrationError(JevError):
@@ -319,20 +341,34 @@ class SceneMaskConflict(SceneMaskRegistrationError):
 class SceneFeatureMaskUnresolved(SceneMaskRegistrationError):
     def __init__(self, entity, box, attempts):
         super().__init__(f"Semantic grasp feature {entity.id} ({entity.semantic_label!r}) did not resolve "
-                         "to exactly one SAM3 mask after text and localized box segmentation")
+                         "to exactly one SAM3.1 mask after text and localized box segmentation")
         self.masks = {}
         self.details = {"kind": "unresolved_interaction_feature", "entity_id": entity.id,
                         "semantic_label": entity.semantic_label, "box_xyxy_pixels": box,
                         "segmentation_attempts": attempts}
 
 
-def _localized_feature_masks(instances, shape, box):
+class SceneEntityMaskUnresolved(SceneMaskRegistrationError):
+    def __init__(self, entity, box, attempts):
+        last = attempts[-1]
+        super().__init__(f"Visual entity {entity.id} ({entity.description}) did not resolve to exactly one "
+                         f"SAM3.1 mask: {last['localized_candidate_count']} localized candidates from "
+                         f"{last['instance_count']} masks after {last['prompt_type']} segmentation")
+        self.masks = {}
+        self.details = {"kind": "unresolved_visual_entity", "entity_id": entity.id,
+                        "semantic_label": entity.semantic_label, "measurement_role": entity.measurement_role,
+                        "box_xyxy_pixels": box, "segmentation_attempts": attempts}
+
+
+def _localized_masks(instances, shape, box):
     candidates = []
     for instance in instances:
         candidate = np.asarray(instance.get("mask"))
-        if candidate.dtype != bool or candidate.shape != shape or candidate.sum() < 30:
+        if candidate.dtype != bool or candidate.shape != shape:
             continue
         rows, columns = np.nonzero(candidate)
+        if len(rows) < 30:
+            continue
         inside = ((columns + .5 >= box[0]) & (columns + .5 <= box[2])
                   & (rows + .5 >= box[1]) & (rows + .5 <= box[3]))
         if inside.mean() >= .5:
@@ -353,91 +389,57 @@ def _distinct_parent_part_masks(name, mask, other_name, other_mask, entities):
 
 
 class MaskTracker:
-    """SAM keyframes plus OpenCV flow; no language model call at servo frequency."""
+    """Fixed-camera SAM3.1 video masks with independent RGB-D measurements."""
 
     def __init__(self):
         self.rgb = None
         self.masks = {}
         self.support_masks = {}
-        self.cloud = self.depth = None
+        self.depth = None
         self.calibration = None
         self.visual_motion = {}
-        self.keyframes = {}
         self.tracking_quality = {}
-        self.semantic_labels = {}
-        self.reference_clouds = {}
-        self.reference_rgbs = {}
-        self.resegmentations = 0
         self.segmentation_calls = 0
         self.segmentation_seconds = 0.
-        self.refresh_deferrals = 0
-        self.failed_refreshes = {}
-        self.identity_recovery_grace = {}
+        self.tracking_frames = 0
+        self.stage_seconds = Counter()
+        self.session = None
+        self.tracking_error = None
+        self.predictions = {}
         self.alternate_surfaces = {}
         self.scene_entities = {}
         self.world_rays = None
         self.robot_self_mask = None
         self.surface_memories = {}
-        self.identity_profiles = {}
         self.temporary_occlusions = {}
         self.registration_recoveries = []
-
-    @staticmethod
-    def _surface_appearance(colors):
-        import cv2
-
-        bins = cv2.cvtColor(colors[None], cv2.COLOR_RGB2LAB)[0] // 32
-        counts = np.bincount(bins @ [64, 8, 1], minlength=512)
-        return counts / len(colors)
-
-    @staticmethod
-    def _surface_span(points):
-        lo, hi = np.quantile(points, [.02, .98], axis=0)
-        return np.linalg.norm(hi - lo)
-
-    def _reacquire_surface(self, name, instances, rgb, cloud, non_robot, *, minimum_pixels=30):
-        """Reidentify one measured surface without treating its old mask as current depth."""
-        appearance, span, _, registered_center = self.identity_profiles[name]
-        points = self.reference_clouds[name][self.support_masks[name]]
-        points = points[np.isfinite(points).all(axis=1)]
-        # An eroded track can follow the background. Keep the registration as
-        # a bounded search prior, never as a current measurement.
-        centers = [registered_center]
-        if len(points) >= 30:
-            centers.append(np.median(points, axis=0))
-        centers = np.asarray(centers)
-        candidates = []
-        for instance in instances:
-            candidate = np.asarray(instance["mask"])
-            if candidate.dtype != bool or candidate.shape != rgb.shape[:2]:
-                continue
-            candidate, depth = coherent_depth_mask(candidate & non_robot, cloud)
-            if depth["status"] != "coherent" or candidate.sum() < minimum_pixels or any(
-                    _mask_iou(candidate, other) > .5 for key, other in self.masks.items() if key != name):
-                continue
-            measured = cloud[candidate]
-            if (not .3 * span <= self._surface_span(measured) <= 1.5 * span
-                    or np.linalg.norm(centers - np.median(measured, axis=0), axis=1).min() > 1.5 * span):
-                continue
-            similarity = np.minimum(appearance, self._surface_appearance(rgb[candidate])).sum()
-            if similarity >= .65:
-                candidates.append(candidate)
-        return candidates[0] if len(candidates) == 1 else None
 
     def _remember_surface(self, name, points, colors):
         if len(points) < 30:
             return
-        reference = (np.array(points, dtype=np.float32, copy=True), np.array(colors, copy=True))
-        memories = self.surface_memories.get(name, [])
-        richest = max([reference, *memories], key=lambda item: len(item[0]))
-        self.surface_memories[name] = [reference] if richest is reference else [richest, reference]
+        take = np.linspace(0, len(points) - 1, min(4096, len(points)), dtype=int)
+        self.surface_memories[name] = (points[take].astype(np.float32), colors[take].copy())
 
-    def _advance_surface_memories(self, name, displacement, *, rotation=None):
-        # These are correspondence search priors, never current measurements.
-        for points, _ in self.surface_memories.get(name, []):
-            if rotation is not None:
-                points[:] = points @ np.asarray(rotation).T
-            points += np.asarray(displacement, dtype=np.float32)
+    @staticmethod
+    def _fixed_cloud(depth, calibration, world_rays):
+        usable = (depth > calibration.near_m) & (depth < calibration.far_m)
+        return world_rays * np.where(usable, depth, np.nan)[..., None] + calibration.camera_to_world[:3, 3]
+
+    @cached_property
+    def cloud(self):
+        if self.depth is not None:
+            return self._fixed_cloud(self.depth, self.calibration, self.world_rays)
+        return None
+
+    def surface_window(self, mask):
+        window = mask_window(mask)
+        cloud = self._fixed_cloud(self.depth[window], self.calibration, self.world_rays[window])
+        return window, cloud
+
+    def close(self):
+        if self.session is not None:
+            self.session.close()
+            self.session = None
 
     def _entity_depth(self, name):
         depth = 0
@@ -449,33 +451,33 @@ class MaskTracker:
 
     @staticmethod
     def _correspondence_transform(previous, current):
-        # This constrains associated pixels; it is not a hidden object pose.
+        # This constrains measured surface pairs; it is not a hidden object pose.
         if len(previous) < 30:
             return None
-        indices = np.linspace(0, len(previous) - 1, min(2048, len(previous))).astype(int)
-        previous, current = previous[indices].astype(float), current[indices].astype(float)
-        for _ in range(2):
+        required = max(30, .6 * len(previous))
+        for _ in range(3):
             origin, target = previous.mean(axis=0), current.mean(axis=0)
-            centered = previous - origin
-            if np.linalg.svd(centered, compute_uv=False)[1] <= 1e-6:
+            centered, target_centered = previous - origin, current - target
+            if min(np.linalg.svd(points, compute_uv=False)[1]
+                   for points in (centered, target_centered)) <= 1e-6:
                 return None
-            rotation = Rotation.align_vectors(current - target, centered)[0].as_matrix()
+            rotation = Rotation.align_vectors(target_centered, centered)[0].as_matrix()
             translation = target - rotation @ origin
             residual = np.linalg.norm(previous @ rotation.T + translation - current, axis=1)
             valid = residual <= .01
             if valid.all():
-                return rotation, translation
-            if valid.sum() < 30:
+                return rotation, translation, previous, current
+            if valid.sum() < required:
                 return None
             previous, current = previous[valid], current[valid]
-        return rotation, translation
+        return None
 
     def _temporary_feature_occlusion(self, name, steps, masks, alternate_surfaces):
         entity = self.scene_entities.get(name)
         parent = None if entity is None else self.scene_entities.get(entity.parent_id)
         if (steps is None or entity is None or entity.measurement_role != "interaction_feature"
                 or parent is None or parent.measurement_role != "body"
-                or not self.surface_memories.get(name)):
+                or name not in self.surface_memories):
             return None
         parent_pixels = int(masks.get(parent.id, np.empty(0, bool)).sum())
         parent_pixels += alternate_surfaces.get(parent.id, {}).get("depth_points", 0)
@@ -497,8 +499,8 @@ class MaskTracker:
             "visible_pixels": 0, "matched_pixels": 0, "motion_reference_continuous": False,
             "keyframe_refreshed": False, "old_coordinates_used_as_current_measurement": False}
 
-    def _segment(self, frame, skills, prompt, *, semantic=False, cache):
-        key = ("text", prompt) if semantic else ("box", tuple(prompt))
+    def _segment(self, frame, skills, prompt, *, semantic=False, crop=None, cache):
+        key = ("text", prompt) if semantic else ("box", tuple(prompt), crop)
         if key not in cache:
             started = time.monotonic()
             self.segmentation_calls += 1
@@ -509,14 +511,37 @@ class MaskTracker:
                 self.segmentation_seconds += time.monotonic() - started
         return cache[key]
 
+    def _segment_region_crop(self, frame, skills, box, cache):
+        height, width = frame["rgb"].shape[:2]
+        left, top, right, bottom = box
+        padding = .5 * max(right - left, bottom - top)
+        x0, y0 = max(0, int(np.floor(left - padding))), max(0, int(np.floor(top - padding)))
+        x1, y1 = min(width, int(np.ceil(right + padding))), min(height, int(np.ceil(bottom + padding)))
+        crop = (x0, y0, x1, y1)
+        if crop == (0, 0, width, height):
+            return [], None
+        local_box = [left - x0, top - y0, right - x0, bottom - y0]
+        crop_frame = {"rgb": frame["rgb"][y0:y1, x0:x1].copy(),
+                      "camera": {"name": frame.get("camera", {}).get("name", "fixed"),
+                                 "crop_xyxy_pixels": list(crop)}}
+        instances = self._segment(crop_frame, skills, local_box, crop=crop, cache=cache)
+        candidates = _localized_masks(instances, (y1 - y0, x1 - x0), local_box)
+        attempt = {"prompt_type": "cropped_box", "instance_count": len(instances),
+                   "localized_candidate_count": len(candidates), "crop_xyxy_pixels": list(crop)}
+        return [np.pad(mask, ((y0, height - y1), (x0, width - x1))) for mask in candidates], attempt
+
     def initialize(self, frame, scene, skills):
         if not callable(getattr(skills, "segment_object", None)):
-            raise JevError("Sensor waypoint requires the configured SAM3 box-segmentation skill")
+            raise JevError("Sensor waypoint requires the configured SAM3.1 box-segmentation skill")
         height, width = frame["rgb"].shape[:2]
         calibration = validate_capture(frame)
-        cloud = unproject_depth(frame["depth_m"], calibration)
+        depth = np.asarray(frame["depth_m"])
+        rows, columns = np.indices(depth.shape, dtype=float)
+        rays = np.stack((columns + .5, rows + .5, np.ones_like(rows)), axis=-1)
+        world_rays = rays @ np.linalg.inv(calibration.intrinsics).T @ calibration.camera_to_world[:3, :3].T
+        cloud = self._fixed_cloud(depth, calibration, world_rays)
         masks = {}
-        measurements = {}
+        support = {}
         segmentations = {}
         self.registration_recoveries = []
         entities = {entity.id: entity for entity in scene.entities}
@@ -525,13 +550,13 @@ class MaskTracker:
             semantic = entity.measurement_role == "interaction_feature" and entity.semantic_label
             if semantic and callable(getattr(skills, "segment_object_text", None)):
                 instances = self._segment(frame, skills, entity.semantic_label, semantic=True, cache=segmentations)
-                candidates = _localized_feature_masks(instances, (height, width), box)
+                candidates = _localized_masks(instances, (height, width), box)
                 if len(candidates) != 1:
                     attempts = [{"prompt_type": "text", "instance_count": len(instances),
                                  "localized_candidate_count": len(candidates)}]
                     # The feature was independently registered from RGB, not inferred from this mask.
                     instances = self._segment(frame, skills, box, cache=segmentations)
-                    candidates = _localized_feature_masks(instances, (height, width), box)
+                    candidates = _localized_masks(instances, (height, width), box)
                     attempts.append({"prompt_type": "box", "instance_count": len(instances),
                                      "localized_candidate_count": len(candidates)})
                     if len(candidates) != 1:
@@ -542,570 +567,224 @@ class MaskTracker:
                 mask = candidates[0]
             else:
                 instances = self._segment(frame, skills, box, cache=segmentations)
-                if len(instances) != 1:
-                    raise JevError("Each visual entity must resolve to exactly one SAM3 mask")
-                mask = np.asarray(instances[0]["mask"])
-            if mask.dtype != bool or mask.shape != (height, width) or mask.sum() < 30:
-                raise JevError("SAM3 mask is empty or not aligned with the current RGB")
-            rows, columns = np.nonzero(mask)
-            inside = ((columns + .5 >= box[0]) & (columns + .5 <= box[2])
-                      & (rows + .5 >= box[1]) & (rows + .5 <= box[3]))
-            if inside.mean() < .5:
-                raise JevError("SAM3 mask does not correspond to its visual localization box")
+                candidates = _localized_masks(instances, (height, width), box)
+                if len(instances) != 1 or len(candidates) != 1:
+                    attempts = [{"prompt_type": "box", "instance_count": len(instances),
+                                 "localized_candidate_count": len(candidates)}]
+                    candidates = []
+                    if entity.measurement_role == "target_region":
+                        candidates, attempt = self._segment_region_crop(frame, skills, box, segmentations)
+                        if attempt is not None:
+                            attempts.append(attempt)
+                    if len(candidates) != 1:
+                        raise SceneEntityMaskUnresolved(entity, box, attempts)
+                    self.registration_recoveries.append({"entity_id": entity.id,
+                        "semantic_label": entity.semantic_label, "box_xyxy_pixels": box,
+                        "segmentation_attempts": attempts, "source": "rgb_localized_sam3_crop"})
+                mask = candidates[0]
             if frame.get("robot_self_mask") is not None:
                 mask = mask & ~frame["robot_self_mask"]
                 if mask.sum() < 30:
                     raise JevError("Registered target has insufficient visible non-robot surface: " + entity.id)
-            measurements[entity.id] = measured_geometry(frame, mask, cloud=cloud)
-            mask, _ = coherent_depth_mask(mask, cloud)
+            mask, support[entity.id] = tracked_depth_support(mask, cloud)
+            if support[entity.id]["visible_pixels"] < 30:
+                raise JevError("Visual target has fewer than 30 valid aligned depth pixels")
             for previous_id, previous in masks.items():
                 if (_mask_iou(mask, previous) > .5 and not _distinct_parent_part_masks(
                         entity.id, mask, previous_id, previous, entities)):
                     raise SceneMaskConflict({previous_id: previous, entity.id: mask})
-            masks[entity.id] = mask.copy()
+            masks[entity.id] = mask
+        self.close()
+        start = getattr(skills, "start_video_tracking", None)
+        if masks and callable(start):
+            try:
+                self.session = start(frame["rgb"], masks)
+            except (ToolError, ValueError) as exc:
+                raise JevError(f"Cannot initialize SAM3.1 video tracking: {exc}") from exc
+        self.tracking_error = None
         self.rgb, self.masks = np.array(frame["rgb"], copy=True), masks
-        self.support_masks = {name: mask.copy() for name, mask in masks.items()}
-        self.cloud, self.depth = cloud, np.array(frame["depth_m"], copy=True)
-        self.reference_clouds = {name: cloud.astype(np.float32) for name in masks}
-        self.reference_rgbs = {name: self.rgb.copy() for name in masks}
+        self.predictions = {name: {"mask": mask, "score": None} for name, mask in masks.items()}
+        self.support_masks = dict(masks)
+        self.cloud, self.depth = cloud, depth.copy()
         self.calibration = calibration
-        rows, columns = np.indices(frame["depth_m"].shape, dtype=float)
-        rays = np.stack((columns + .5, rows + .5, np.ones_like(rows)), axis=-1)
-        self.world_rays = rays @ np.linalg.inv(calibration.intrinsics).T @ calibration.camera_to_world[:3, :3].T
+        self.world_rays = world_rays
         self.robot_self_mask = frame.get("robot_self_mask")
         if self.robot_self_mask is not None:
             self.robot_self_mask = self.robot_self_mask.copy()
         self.tracking_quality = {name: {
-            "source": "rgbd/sam3_keyframe",
-            "visible_pixels": int(measurements[name]["depth_points"]),
-            "mask_pixels": int(measurements[name]["mask_pixels"]),
-            "depth_valid_ratio": float(measurements[name]["depth_valid_ratio"]),
-            "depth_filter": measurements[name]["depth_filter"],
+            "source": "rgbd/sam31_registration",
+            **support[name],
             "motion_reference_continuous": False,
             "keyframe_initialized": True,
             "keyframe_refreshed": False,
         } for name in masks}
         self.visual_motion = {name: {"epoch": 0, "translation_world_m": [0., 0., 0.],
             "rotation_world_from_reference": np.eye(3).tolist(),
-            "source": "rgbd/flow_correspondences", "semantics": "accumulated median matched-surface displacement, not object pose"}
+            "source": "rgbd/calibrated_surface_correspondences",
+            "semantics": "accumulated median matched-surface displacement, not object pose"}
             for name in masks}
-        self.keyframes = {name: {"control_steps": frame.get("control_steps"), "area": int(mask.sum()),
-            "surface_median": np.asarray(measurements[name]["position"])}
-            for name, mask in masks.items()}
-        self.semantic_labels = {entity.id: entity.semantic_label for entity in scene.entities}
         self.scene_entities = entities
-        self.failed_refreshes.clear()
-        self.identity_recovery_grace.clear()
         self.surface_memories.clear()
-        self.identity_profiles.clear()
         self.temporary_occlusions.clear()
-        labels = Counter(label.casefold().strip() for label in self.semantic_labels.values() if label)
+        self.alternate_surfaces.clear()
         for name, mask in masks.items():
             self._remember_surface(name, cloud[mask], self.rgb[mask])
-            # Category alone cannot recover an identity shared by multiple registered entities.
-            entity = entities[name]
-            if (entity.measurement_role == "body" and entity.parent_id is None
-                    and entity.semantic_label and labels[entity.semantic_label.casefold().strip()] == 1):
-                self.identity_profiles[name] = (self._surface_appearance(self.rgb[mask]),
-                    self._surface_span(cloud[mask]), int(mask.sum()), self.keyframes[name]["surface_median"])
 
-    def update(self, frame, skills, *, alternate=None, force_refresh_entity_ids=()):
-        import cv2
-
-        requested = set(force_refresh_entity_ids)
-        if requested - self.masks.keys():
-            raise ValueError("Mask refresh requires registered visual entities")
-        rgb = np.asarray(frame["rgb"])
+    def update(self, frame, skills, *, alternate=None, on_hand=None):
+        rgb, depth = np.asarray(frame["rgb"]), np.asarray(frame["depth_m"])
         if self.rgb is None or rgb.shape != self.rgb.shape:
-            raise JevError("Visual tracker has no compatible RGB keyframe")
+            raise JevError("Visual tracker has no compatible SAM3.1 registration")
+        if self.tracking_error is not None:
+            raise JevError(self.tracking_error)
         calibration = validate_capture(frame)
         if (not np.array_equal(calibration.intrinsics, self.calibration.intrinsics)
-                or not np.array_equal(calibration.camera_to_world, self.calibration.camera_to_world)):
+                or not np.array_equal(calibration.camera_to_world, self.calibration.camera_to_world)
+                or calibration.near_m != self.calibration.near_m or calibration.far_m != self.calibration.far_m):
             raise JevError("Fixed-camera calibration changed; visual registration must be renewed")
-        same_frame = (np.array_equal(rgb, self.rgb)
-            and np.array_equal(frame["depth_m"], self.depth, equal_nan=True)
-            and np.array_equal(frame.get("robot_self_mask"), self.robot_self_mask))
-        if not requested and not self.alternate_surfaces and not self.temporary_occlusions and same_frame:
+        robot_mask = frame.get("robot_self_mask")
+        same_rgb = np.array_equal(rgb, self.rgb)
+        same_frame = (same_rgb and np.array_equal(depth, self.depth, equal_nan=True)
+                      and np.array_equal(robot_mask, self.robot_self_mask))
+        if same_frame and not (self.alternate_surfaces or self.temporary_occlusions):
             return self.masks
-        refreshing_same_frame = bool(requested and same_frame)
-        depth = np.asarray(frame["depth_m"])
-        usable = np.isfinite(depth) & (depth > calibration.near_m) & (depth < calibration.far_m)
-        cloud = self.world_rays * np.where(usable, depth, np.nan)[..., None] + calibration.camera_to_world[:3, 3]
-        window = _tracking_window(self.support_masks, rgb.shape[:2])
-        old_gray = cv2.cvtColor(self.rgb, cv2.COLOR_RGB2GRAY)
-        new_gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-        # Background pixels outside every tracked support do not need optical flow.
-        previous, current = old_gray[window], new_gray[window]
-        forward = np.zeros((*old_gray.shape, 2), np.float32)
-        if refreshing_same_frame:
-            backward = np.zeros((*current.shape, 2), np.float32)
-        else:
-            # OpenCV releases the GIL; the two original flow fields read only
-            # their input images and join before any correspondence checks.
-            with ThreadPoolExecutor(max_workers=1) as worker:
-                pending = worker.submit(_pixel_flow, current, previous)
-                forward[window] = _pixel_flow(previous, current)
-                backward = pending.result()
-        map_y, map_x = np.indices(old_gray.shape, dtype=np.float32)
-        map_x[window] += backward[..., 0]
-        map_y[window] += backward[..., 1]
-        # Every entity samples the same nearest-neighbor coordinates. Keep the
-        # floating maps for bilinear samples, which use fractional pixels.
-        nearest, _ = cv2.convertMaps(map_x, map_y, cv2.CV_16SC2, nninterpolation=True)
-        paired = cv2.remap(forward, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
-        previous_cloud = (cloud if refreshing_same_frame else
-            cv2.remap(self.cloud.astype(np.float32), nearest, None, cv2.INTER_NEAREST))
-        consistent = np.zeros(old_gray.shape, bool)
-        consistent[window] = np.linalg.norm(backward + paired[window], axis=2) <= 1.5
-        pixel_agrees = consistent & (np.abs(
-            cv2.remap(old_gray, map_x, map_y, cv2.INTER_LINEAR).astype(np.int16) - new_gray) <= 35)
-        masks, supports, visual_motion, reference_clouds, reference_rgbs = {}, {}, {}, {}, {}
-        alternate_surfaces = {}
-        if refreshing_same_frame:
-            # Remeasure only the requested masks; one capture contributes motion once.
-            masks, supports = dict(self.masks), dict(self.support_masks)
-            visual_motion = dict(self.visual_motion)
-            reference_clouds, reference_rgbs = dict(self.reference_clouds), dict(self.reference_rgbs)
-            alternate_surfaces = dict(self.alternate_surfaces)
-        surface_transforms = {}
-        segmentations = {}
-        non_robot = ~frame["robot_self_mask"] if frame.get("robot_self_mask") is not None else True
-        text_segmentation = callable(getattr(skills, "segment_object_text", None))
-        for name in sorted(self.support_masks, key=self._entity_depth):
-            if refreshing_same_frame:
-                if name not in requested:
-                    continue
-                if self.masks[name].sum() < 30 and (name not in self.identity_profiles
-                        or not text_segmentation or name in alternate_surfaces):
-                    self.tracking_quality[name] = {**self.tracking_quality.get(name, {}),
-                        "keyframe_refresh_requested": True,
-                        "keyframe_refreshed": False,
-                        "keyframe_refresh_unavailable": "no_current_fixed_surface"}
-                    continue
-            mask = self.support_masks[name]
-            was_occluded = name in self.temporary_occlusions
-            warped = cv2.remap(mask.view(np.uint8), nearest, None, cv2.INTER_NEAREST).view(bool)
-            roi = mask_window(warped)
-            active_support = warped[roi]
-            reference_rgb = cv2.remap(self.reference_rgbs[name], nearest, None, cv2.INTER_NEAREST)
-            # Only warped support can contribute a correspondence. Remap from
-            # full source images so pixels moving across this crop are retained.
-            previous_visible = np.zeros_like(active_support)
-            candidates = np.zeros_like(active_support)
-            if active_support.size:
-                previous_visible = cv2.remap(self.masks[name].view(np.uint8), nearest[roi], None,
-                                             cv2.INTER_NEAREST).view(bool)
-                appearance = cv2.inRange(cv2.absdiff(reference_rgb[roi], rgb[roi]), (0, 0, 0), (35, 35, 35))
-                candidates = active_support & pixel_agrees[roi] & (appearance != 0)
-                if non_robot is not True:
-                    candidates &= non_robot[roi]
-            # A stationary occluder cannot become a previous object measurement.
-            measured = candidates & previous_visible
-            current_points, previous_points = cloud[roi], previous_cloud[roi]
-            current_finite = np.isfinite(current_points).all(axis=2)
-            pairs = measured & current_finite & np.isfinite(previous_points).all(axis=2)
-            entity = self.scene_entities.get(name)
-            parent_transform = None if entity is None else surface_transforms.get(entity.parent_id)
-            parent_rejected = 0
-            if entity is not None and entity.measurement_role == "interaction_feature" and parent_transform is not None:
-                rotation, translation = parent_transform
-                parent_consistent = np.zeros_like(pairs)
-                parent_consistent[pairs] = np.linalg.norm(
-                    previous_points[pairs] @ rotation.T + translation - current_points[pairs], axis=1) <= .01
-                parent_rejected = int(np.count_nonzero(pairs & ~parent_consistent))
-                measured = pairs = parent_consistent
-            if np.count_nonzero(pairs) >= 30:
-                differences = current_points[pairs] - previous_points[pairs]
-                displacement = np.median(differences, axis=0)
-                # RGB alone can match an occluding surface of a similar color.
-                # Keep only depth correspondences consistent with local motion.
-                depth_consistent = np.zeros_like(pairs)
-                depth_consistent[pairs] = np.linalg.norm(differences - displacement, axis=1) <= .01
-                measured = pairs = depth_consistent
-            visible_pixels = np.count_nonzero(measured)
-            previous_motion = self.visual_motion[name]
-            parent_prior_updated = False
-            if (visible_pixels < 30 and entity is not None and entity.measurement_role == "interaction_feature"
-                    and parent_transform is not None and self.surface_memories.get(name)):
-                # A missing part has no measured pose. Parent correspondences may
-                # move only its search priors; recovery still needs current RGB-D.
-                rotation, translation = parent_transform
-                reference = self.reference_clouds[name].copy()
-                measured_prior = mask & np.isfinite(reference).all(axis=2)
-                reference[measured_prior] = reference[measured_prior] @ rotation.T + translation
-                self.reference_clouds[name] = reference
-                self._advance_surface_memories(name, translation, rotation=rotation)
-                parent_prior_updated = True
-            if visible_pixels < 30 and alternate is not None and not refreshing_same_frame:
-                recovered = alternate(name, self.reference_clouds[name], self.reference_rgbs[name], mask)
-                memory_used = False
-                if recovered is None:
-                    for points, colors in self.surface_memories.get(name, []):
-                        recovered = alternate(name, points[:, None, :], colors[:, None, :],
-                                              np.ones((len(points), 1), bool))
-                        if recovered is not None:
-                            memory_used = True
-                            break
-                if recovered is not None:
-                    displacement = np.asarray(recovered["translation_world_m"])
-                    self._advance_surface_memories(name, displacement)
-                    visual_motion[name] = {**previous_motion,
-                        "source": "rgbd/calibrated_surface_correspondences",
-                        "rotation_world_from_reference": None,
-                        "translation_world_m": ([0., 0., 0.] if was_occluded else
-                            (np.asarray(previous_motion["translation_world_m"]) + displacement).tolist())}
-                    fixed = recovered["camera"] == "fixed"
-                    masks[name] = recovered["mask"] if fixed else np.zeros(mask.shape, bool)
-                    supports[name] = (mask | recovered["mask"]) if fixed else mask.copy()
-                    reference_clouds[name] = self.reference_clouds[name] + displacement.astype(np.float32)
-                    reference_rgbs[name] = self.reference_rgbs[name].copy()
-                    if fixed:
-                        reference_clouds[name][masks[name]] = cloud[masks[name]]
-                        reference_rgbs[name][masks[name]] = rgb[masks[name]]
-                    else:
-                        alternate_surfaces[name] = recovered["geometry"]
-                    if was_occluded:
-                        self.surface_memories.pop(name, None)
-                    self.temporary_occlusions.pop(name, None)
-                    if "surface_reference" in recovered:
-                        reference = recovered["surface_reference"]
-                        self._remember_surface(name, reference["points"], reference["rgb"])
-                    self.tracking_quality[name] = {"source": "rgbd/calibrated_surface_correspondences",
-                        "measurement_camera": recovered["camera"], "matched_pixels": recovered["matched_pixels"],
-                        "visible_pixels": recovered["matched_pixels"],
-                        "motion_reference_continuous": not was_occluded,
-                        "surface_memory_used": memory_used,
-                        "parent_motion_rejected_pixels": parent_rejected,
-                        "parent_motion_search_prior_updated": parent_prior_updated,
-                        "keyframe_refreshed": False, "old_coordinates_used_as_current_measurement": False}
-                    if name in requested:
-                        self.tracking_quality[name]["keyframe_refresh_requested"] = True
-                    continue
-            motion = dict(previous_motion)
-            reference_cloud = cv2.remap(self.reference_clouds[name], nearest, None, cv2.INTER_NEAREST)
-            returning_pixels = 0
-            matched_pixels = np.count_nonzero(pairs)
-            if matched_pixels >= 30:
-                old_points, new_points = previous_points[pairs], current_points[pairs]
-                displacement = (np.zeros(3) if refreshing_same_frame else
-                    np.median(new_points - old_points, axis=0))
-                transform = ((np.eye(3), displacement) if refreshing_same_frame else
-                    self._correspondence_transform(old_points, new_points))
-                if transform is not None:
-                    surface_transforms[name] = transform
-                previous_rotation = previous_motion.get("rotation_world_from_reference")
-                motion["rotation_world_from_reference"] = (None if transform is None or previous_rotation is None
-                    else (transform[0] @ np.asarray(previous_rotation)).tolist())
-                motion["translation_world_m"] = (np.asarray(previous_motion["translation_world_m"]) + displacement).tolist()
-                reference_cloud[window] += displacement.astype(np.float32)
-                # Recover only against the last trusted surface, never the
-                # previous frame's occluder. Recovered pixels do not estimate motion.
-                recoverable = candidates & ~previous_visible & current_finite
-                returning = np.linalg.norm(current_points[recoverable] - reference_cloud[roi][recoverable],
-                                           axis=1) <= .01
-                measured = measured.copy()
-                measured[recoverable] = returning
-                returning_pixels = np.count_nonzero(returning)
+
+        if not same_rgb and self.masks:
+            if self.session is None:
+                raise JevError("SAM3.1 video tracking requires a live session from scene registration")
+            started = time.monotonic()
+            try:
+                self.predictions = self.session.update(rgb)
+            except (ToolError, ValueError) as exc:
+                self.close()
+                self.tracking_error = f"SAM3.1 video tracking unavailable; re-register the scene: {exc}"
+                raise JevError(self.tracking_error) from exc
+            finally:
+                self.stage_seconds["sam_video"] += time.monotonic() - started
+            self.tracking_frames += 1
+
+        empty = np.zeros(depth.shape, dtype=bool)
+        non_robot = ~robot_mask if robot_mask is not None else True
+        steps = frame.get("control_steps")
+        masks, alternate_surfaces, transforms = {}, {}, {}
+        for name in sorted(self.masks, key=self._entity_depth):
+            prediction = self.predictions.get(name)
+            candidate = empty if prediction is None else prediction["mask"] & non_robot
+            started = time.monotonic()
+            window = mask_window(candidate)
+            cloud = self._fixed_cloud(depth[window], calibration, self.world_rays[window])
+            local_valid, support = tracked_depth_support(candidate[window], cloud)
+            valid = empty.copy()
+            valid[window] = local_valid
+            self.stage_seconds["depth_filter"] += time.monotonic() - started
+            pixels, depth_filter = support["visible_pixels"], support["depth_filter"]
+            quality = {"source": "rgbd/sam31_video_tracking", "measurement_camera": "fixed",
+                "sam31_presence_score": None if prediction is None else prediction["score"],
+                "sam31_frame_index": None if self.session is None else self.session.frame_index,
+                **support,
+                "motion_reference_continuous": False, "matched_pixels": 0,
+                "keyframe_refreshed": False, "old_coordinates_used_as_current_measurement": False}
+            reason = None
+            if prediction is None:
+                reason = "no_current_sam31_mask"
+            elif pixels < 30:
+                reason = "insufficient_current_depth_support"
+            elif depth_filter["status"] == "fragmented_unresolved" and not depth_filter["substantial_components"]:
+                reason = "fragmented_current_depth_support"
             else:
-                # A fresh plan may use the remeasured surface, but an active
-                # reference cannot silently bridge lost RGB-D correspondences.
-                motion.update(epoch=previous_motion["epoch"] + 1, translation_world_m=[0., 0., 0.],
-                              rotation_world_from_reference=np.eye(3).tolist())
-            keyframe = self.keyframes[name]
-            steps = frame.get("control_steps")
-            valid = np.zeros_like(warped)
-            valid[roi] = measured
-            visible_pixels += returning_pixels
-            support_pixels = np.count_nonzero(mask)
-            previous_pixels = np.count_nonzero(self.masks[name])
-            profile = self.identity_profiles.get(name) if text_segmentation else None
-            # Compare to registration: later keyframes may already have eroded.
-            recovery_pixels = max(30, int(.2 * profile[2])) if profile is not None else 30
-            shrunken = 30 <= visible_pixels < recovery_pixels
-            fragmented = False
-            if shrunken:
-                valid, depth_quality = coherent_depth_mask(valid, cloud)
-                fragmented = (depth_quality["status"] == "fragmented_unresolved"
-                              and depth_quality["substantial_components"] == 0)
-            area_change = abs(np.count_nonzero(active_support) - keyframe["area"]) > .2 * keyframe["area"]
-            refresh = (name in requested or visible_pixels < 30 or visible_pixels < .8 * support_pixels
-                       or area_change or fragmented)
-            previous_failure = self.failed_refreshes.get(name, {})
-            previous_fragment = previous_failure.get("fragmented_support", False)
-            fragmented_loss = fragmented or (was_occluded and previous_fragment and visible_pixels < 30)
-            # Try immediately on a new loss; do not repeat the same failed identity search every tick.
-            deferred = bool(refresh and name not in requested
-                and steps is not None and previous_failure.get("control_steps") is not None
-                and 0 <= steps - previous_failure["control_steps"] < CONTROL_HZ * .5
-                and (previous_fragment if fragmented_loss else
-                     visible_pixels >= 30 and visible_pixels >= .8 * previous_failure["visible_pixels"]))
-            if deferred:
-                self.refresh_deferrals += 1
-            quality = {"source": "rgbd/forward_backward_correspondences", "visible_pixels": visible_pixels,
-                       "matched_pixels": matched_pixels, "previous_support_pixels": support_pixels,
-                       "previous_measured_pixels": previous_pixels,
-                       "reacquired_pixels": returning_pixels,
-                       "motion_reference_continuous": matched_pixels >= 30, "keyframe_refreshed": False,
-                       "keyframe_refresh_deferred": deferred,
-                       "parent_motion_search_prior_updated": parent_prior_updated}
-            if name in requested:
-                quality["keyframe_refresh_requested"] = True
-            if parent_transform is not None:
-                quality["parent_motion_rejected_pixels"] = parent_rejected
-                quality["parent_motion_source"] = "rgbd/current_measured_rigid_correspondences"
-            if refresh and not deferred:
-                rows, columns = np.nonzero(valid if visible_pixels >= 30 else warped)
-                if not len(rows):
-                    rows, columns = np.nonzero(mask)
-                height, width = rgb.shape[:2]
-                box = ([max(0, int(columns.min()) - 12), max(0, int(rows.min()) - 12),
-                        min(width, int(columns.max()) + 13), min(height, int(rows.max()) + 13)]
-                       if len(rows) else None)
-                label = self.semantic_labels[name]
-                semantic = bool(label and text_segmentation)
-                quality["semantic_label"] = label if semantic else None
-                support_rows, support_columns = np.nonzero(warped)
-                support_center = (np.array([support_columns.mean(), support_rows.mean()])
-                                  if len(support_rows) else None)
-                support_extent = (max(np.ptp(support_columns), np.ptp(support_rows), 1)
-                                  if len(support_rows) else 1)
-                identity_anchors = valid
-                valid_pixels = np.count_nonzero(valid)
-                warped_pixels = np.count_nonzero(warped)
-                if valid_pixels < 8:
-                    # A semantic refresh may recover changed appearance, but its
-                    # depth still has to agree with the last measured surface.
-                    identity_anchors = np.zeros_like(warped)
-                    identity_anchors[roi] = active_support & current_finite & (
-                        np.linalg.norm(current_points - reference_cloud[roi], axis=2) <= .01)
-                    identity_anchors &= non_robot
+                for other_name, other in masks.items():
+                    # IoU > 1/2 iff 3 * intersection > area(A) + area(B).
+                    other_pixels = self.tracking_quality[other_name]["visible_pixels"]
+                    if (3 * np.count_nonzero(local_valid & other[window]) > pixels + other_pixels
+                            and not _distinct_parent_part_masks(name, valid, other_name, other, self.scene_entities)):
+                        reason = "overlapping_entity_masks"
+                        break
 
-                def anchored_candidate(candidate):
-                    measured, depth_quality = coherent_depth_mask(candidate, cloud, anchors=identity_anchors)
-                    quality.setdefault("sam_candidate_depth_filters", []).append(depth_quality)
-                    return measured
+            previous_motion = self.visual_motion[name]
+            motion = dict(previous_motion)
+            was_occluded = name in self.temporary_occlusions
+            previous_mask = self.masks[name]
+            prior = self.surface_memories.get(name)
+            entity = self.scene_entities[name]
+            parent_transform = transforms.get(entity.parent_id)
+            search_prior = prior
+            if (reason is not None and prior is not None and parent_transform is not None
+                    and entity.measurement_role == "interaction_feature"):
+                # Parent motion moves a wrist search prior, not a measured part.
+                rotation, translation = parent_transform
+                search_prior = (prior[0] @ rotation.T + translation, prior[1])
+                self.surface_memories[name] = search_prior
 
-                def collect_candidates(instances):
-                    candidates, partial_recoveries = [], []
-                    for instance in instances:
-                        candidate = np.asarray(instance["mask"])
-                        if (candidate.dtype != bool or candidate.shape != mask.shape
-                                or np.count_nonzero(candidate) < 30):
-                            continue
-                        candidate = candidate & non_robot
-                        if np.count_nonzero(candidate) < 30:
-                            continue
-                        overlap = _mask_iou(candidate, warped)
-                        if overlap >= .5:
-                            candidate = anchored_candidate(candidate)
-                            if np.count_nonzero(candidate) >= 30:
-                                candidates.append(candidate)
-                            continue
-                        # Semantic prompts can return a large mask with several
-                        # disconnected regions. When only a small visible subset
-                        # remains, retain only the connected component that agrees
-                        # with the trusted RGB-D correspondences. Never promote the
-                        # full ambiguous SAM response to the tracked identity.
-                        if valid_pixels < 30 and support_center is not None:
-                            components, component_labels, _, _ = cv2.connectedComponentsWithStats(
-                                candidate.astype(np.uint8), connectivity=8)
-                            minimum_visible_overlap = max(8, int(np.ceil(.5 * valid_pixels)))
-                            minimum_support_overlap = max(8, int(np.ceil(.25 * warped_pixels)))
-                            for component in range(1, components):
-                                component_mask = anchored_candidate((component_labels == component) & non_robot)
-                                if np.count_nonzero(component_mask) < 30:
-                                    continue
-                                support_overlap = np.count_nonzero(component_mask & warped)
-                                visible_overlap = np.count_nonzero(component_mask & valid)
-                                complete_correspondences = (quality["matched_pixels"] >= 8
-                                    and visible_overlap >= quality["matched_pixels"]
-                                    and np.count_nonzero(component_mask[roi] & pairs) == quality["matched_pixels"])
-                                # Occluded historical support can distort under flow.
-                                # A unique component covering every surviving RGB-D
-                                # match can reanchor without covering that old area.
-                                if (visible_overlap < minimum_visible_overlap
-                                        or (support_overlap < minimum_support_overlap
-                                            and not complete_correspondences)):
-                                    continue
-                                component_rows, component_columns = np.nonzero(component_mask)
-                                component_center = np.array([component_columns.mean(), component_rows.mean()])
-                                center_distance = float(np.linalg.norm(component_center - support_center))
-                                if center_distance > max(48., 2. * support_extent + 16.):
-                                    continue
-                                partial_recoveries.append({
-                                    # The trusted support may already be eroded to
-                                    # a few pixels. Once a local SAM component has
-                                    # passed the temporal and spatial gates, retain
-                                    # its full measured component for reanchoring.
-                                    "mask": component_mask,
-                                    "support_overlap": support_overlap,
-                                    "visible_overlap": visible_overlap,
-                                    "visible_coverage": visible_overlap / max(1, valid_pixels),
-                                    "support_coverage": support_overlap / max(1, warped_pixels),
-                                    "center_distance": center_distance,
-                                    "identity_basis": ("temporal_support" if support_overlap >= minimum_support_overlap
-                                                       else "all_current_correspondences"),
-                                })
-                    return candidates, partial_recoveries
+            recovered = None
+            if reason is not None and search_prior is not None and alternate is not None:
+                points, colors = search_prior
+                recovered = alternate(name, points[:, None, :], colors[:, None, :],
+                                      np.ones((len(points), 1), dtype=bool))
+            if reason is None:
+                points = cloud[local_valid]
+                # A grasped feature such as a handle can lie inside the finger
+                # envelope even while its parent is independently visible.
+                if on_hand is not None and entity.measurement_role == "body" and on_hand(points):
+                    reason = "tracked_robot_hand"
+            if recovered is not None:
+                alternate_surfaces[name] = recovered["geometry"]
+                reference = recovered["surface_reference"]
+                points, colors = reference["points"], reference["rgb"]
+                valid = empty.copy()
+                quality.update(source="rgbd/calibrated_wrist_correspondences", measurement_camera="wrist",
+                               visible_pixels=recovered["matched_pixels"], fixed_view_unavailable_reason=reason)
+            elif reason is None:
+                colors = rgb[window][local_valid]
+                self.support_masks[name] = valid
+            else:
+                points = colors = None
+                valid = empty.copy()
+                unavailable = (self._temporary_feature_occlusion(name, steps, masks, alternate_surfaces)
+                               or self._unobserved(name, steps, reason))
+                quality.update(unavailable, tracking_unavailable_reason=reason)
 
-                def select_partial_recovery(partial_recoveries):
-                    if valid_pixels >= 30 or not partial_recoveries:
-                        return None
-                    ranked = sorted(partial_recoveries, key=lambda item: (
-                        item["visible_coverage"], item["support_coverage"],
-                        -item["center_distance"]), reverse=True)
-                    best = ranked[0]
-                    second = ranked[1] if len(ranked) > 1 else None
-                    clearly_best = second is None or (
-                        best["visible_coverage"] > second["visible_coverage"] + .1
-                        or best["support_coverage"] > second["support_coverage"] + .1)
-                    if best["identity_basis"] == "all_current_correspondences" and second is not None:
-                        clearly_best = best["visible_coverage"] > second["visible_coverage"] + .1
-                    return best if clearly_best and np.count_nonzero(best["mask"]) >= 30 else None
-
-                instances = (self._segment(frame, skills, label if semantic else box,
-                                           semantic=semantic, cache=segmentations) if semantic or box else [])
-                candidates, partial_recoveries = collect_candidates(instances)
-                recovery = select_partial_recovery(partial_recoveries)
-                reidentified = None
-                if (semantic and profile is not None and not candidates and recovery is None
-                        and (shrunken or (was_occluded and valid_pixels < 30))):
-                    reidentified = self._reacquire_surface(name, instances, rgb, cloud, non_robot,
-                        minimum_pixels=recovery_pixels if shrunken or fragmented_loss else 30)
-                    if reidentified is not None:
-                        candidates = [reidentified]
-                box_fallback = False
-                if semantic and box and len(candidates) != 1 and recovery is None:
-                    quality["sam3_box_fallback"] = True
-                    box_instances = self._segment(frame, skills, box, semantic=False, cache=segmentations)
-                    box_candidates, box_partial_recoveries = collect_candidates(box_instances)
-                    box_recovery = select_partial_recovery(box_partial_recoveries)
-                    # Only usable identity evidence can resolve category ambiguity.
-                    if len(box_candidates) == 1 or box_recovery is not None:
-                        candidates, recovery = box_candidates, box_recovery
-                        box_fallback = True
-                if len(candidates) != 1:
-                    if recovery is not None:
-                        valid = recovery["mask"]
-                        reference_rgb[valid] = rgb[valid]
-                        self.failed_refreshes.pop(name, None)
-                        quality.update(
-                            source="rgbd/sam3_partial_identity_recovery",
-                            partial_identity_recovered=True,
-                            sam_candidate_overlap_pixels=recovery["support_overlap"],
-                            sam_candidate_visible_overlap_pixels=recovery["visible_overlap"],
-                            sam_candidate_support_coverage=recovery["support_coverage"],
-                            sam_candidate_visible_coverage=recovery["visible_coverage"],
-                            sam_candidate_identity_basis=recovery["identity_basis"],
-                        )
-                        self.identity_recovery_grace[name] = {"control_steps": steps}
-                    elif valid_pixels < 30 and not fragmented_loss:
-                        grace = self.identity_recovery_grace.get(name)
-                        grace_steps = None if grace is None else grace.get("control_steps")
-                        within_grace = bool(
-                            steps is not None and grace_steps is not None
-                            and 0 <= steps - grace_steps <= CONTROL_HZ * .5)
-                        if within_grace:
-                            depth_consistent = np.zeros_like(warped)
-                            depth_consistent[roi] = active_support & current_finite & (
-                                np.linalg.norm(current_points - reference_cloud[roi], axis=2) <= .015)
-                            depth_consistent &= non_robot
-                            if depth_consistent.sum() >= 30:
-                                valid = depth_consistent
-                                quality.update(
-                                    source="rgbd/recent_identity_depth_recovery",
-                                    identity_recovery_grace=True,
-                                    depth_recovery_pixels=int(depth_consistent.sum()),
-                                )
-                        if valid.sum() < 30:
-                            occlusion = self._temporary_feature_occlusion(name, steps, masks, alternate_surfaces)
-                            if occlusion is None:
-                                occlusion = self._unobserved(name, steps, "visual_identity_unresolved")
-                            valid = np.zeros(mask.shape, bool)
-                            quality.update(occlusion)
-                    elif not fragmented_loss:
-                        # Do not adopt an ambiguous new segmentation. The surviving
-                        # RGB-D correspondences still measure this visible subset.
-                        quality["source"] = "rgbd/partial_visible_correspondences; SAM identity not adopted"
-                        self.failed_refreshes[name] = {"control_steps": steps, "visible_pixels": visible_pixels}
-                else:
-                    self.failed_refreshes.pop(name, None)
-                    self.identity_recovery_grace.pop(name, None)
-                    valid = candidates[0]
-                    source = ("rgbd/sam3_rgbd_reacquisition" if reidentified is not None else
-                              "rgbd/sam3_box_keyframe" if box_fallback else
-                              "rgbd/sam3_semantic_keyframe" if semantic else "rgbd/sam3_keyframe")
-                    quality.update(source=source,
-                                   keyframe_refreshed=True)
-                    if reidentified is not None:
-                        # A semantic identity match does not measure motion across the lost reference.
-                        motion.update(epoch=previous_motion["epoch"] + int(not was_occluded),
-                                      translation_world_m=[0., 0., 0.], rotation_world_from_reference=np.eye(3).tolist())
-                        quality.update(motion_reference_continuous=False, matched_pixels=0, reacquired_pixels=0)
-                        surface_transforms.pop(name, None)
-                        self.surface_memories.pop(name, None)
-                    self.resegmentations += 1
-                    warped = valid
-                    reference_cloud = cloud.astype(np.float32)
-                    reference_rgb = rgb.copy()
-                    measured = measured_geometry(frame, valid, cloud=cloud, detailed=False)
-                    self.keyframes[name] = {"control_steps": steps, "area": int(valid.sum()),
-                                           "surface_median": np.asarray(measured["position"])}
-            if fragmented_loss and not (quality["keyframe_refreshed"] or quality.get("partial_identity_recovered")):
-                valid = np.zeros_like(valid)
-                quality.update(self._unobserved(name, steps, "fragmented_identity_support"))
-                surface_transforms.pop(name, None)
-                if not deferred:
-                    self.failed_refreshes[name] = {"control_steps": steps, "visible_pixels": visible_pixels,
-                                                   "fragmented_support": True}
-            valid, quality["depth_filter"] = coherent_depth_mask(valid, cloud)
-            if quality.get("temporary_occlusion"):
-                # Keep identity search support, not occluder flow or a measured pose.
-                warped = mask.copy()
-                reference_cloud = self.reference_clouds[name].copy()
-                reference_rgb = self.reference_rgbs[name].copy()
+            transform = None
+            started = time.monotonic()
+            if points is not None and not was_occluded:
+                if recovered is None and previous_mask.any():
+                    if same_frame:
+                        # Only the other camera changed; don't integrate fixed motion twice.
+                        transform = (np.eye(3), np.zeros(3), points, points)
+                    else:
+                        previous_window, previous_cloud = self.surface_window(previous_mask)
+                        previous_valid = previous_mask[previous_window]
+                        before, after = _surface_matches(previous_cloud[previous_valid],
+                            self.rgb[previous_window][previous_valid], points, colors)
+                        transform = self._correspondence_transform(before, after)
+                elif recovered is not None and name in self.alternate_surfaces and prior is not None:
+                    before, after = _surface_matches(*prior, points, colors)
+                    transform = self._correspondence_transform(before, after)
+            self.stage_seconds["surface_match"] += time.monotonic() - started
+            if transform is not None:
+                rotation, translation, before, after = transform
+                transforms[name] = rotation, translation
+                displacement = np.median(after - before, axis=0)
+                previous_rotation = previous_motion["rotation_world_from_reference"]
+                motion.update(translation_world_m=(np.asarray(previous_motion["translation_world_m"])
+                                                    + displacement).tolist(),
+                    rotation_world_from_reference=(None if previous_rotation is None
+                                                   else (rotation @ np.asarray(previous_rotation)).tolist()))
+                quality.update(motion_reference_continuous=True, matched_pixels=len(before))
+            else:
+                # Loss, a view switch, or an ambiguous match ends the motion epoch.
                 motion.update(epoch=previous_motion["epoch"] + int(not was_occluded),
-                              translation_world_m=[0., 0., 0.], rotation_world_from_reference=None)
-            elif motion["epoch"] != previous_motion["epoch"]:
-                self.surface_memories.pop(name, None)
-                if was_occluded:
-                    # The epoch changed when visibility was lost; do not bridge that gap.
-                    motion["epoch"] = previous_motion["epoch"]
-            elif quality["motion_reference_continuous"]:
-                self._advance_surface_memories(name, displacement)
-            visible_count = np.count_nonzero(valid)
-            if visible_count >= 30:
+                    translation_world_m=[0., 0., 0.],
+                    rotation_world_from_reference=None if points is None else np.eye(3).tolist())
+            if points is not None:
                 self.temporary_occlusions.pop(name, None)
-            # A refresh can expand the original tracking window. Use the final
-            # measured support so newly recovered pixels remain in the reference.
-            final_roi = mask_window(valid)
-            local_valid = valid[final_roi]
-            observed = cloud[final_roi][local_valid]
-            self._remember_surface(name, observed, rgb[final_roi][local_valid])
-            quality["visible_pixels"] = visible_count
-            self.tracking_quality[name] = quality
+                self._remember_surface(name, points, colors)
             masks[name] = valid
-            # Low-quality pixels are not measurements, but must not permanently
-            # erode the object's identity support on each subsequent frame.
-            supports[name] = (valid if quality.get("partial_identity_recovered")
-                              or quality.get("identity_recovery_grace") else warped)
-            visual_motion[name] = motion
-            reference_cloud[final_roi][local_valid] = observed
-            reference_clouds[name], reference_rgbs[name] = reference_cloud, reference_rgb
-        for index, (name, mask) in enumerate(list(masks.items())):
-            if any(_mask_iou(mask, other) > .5 and not _distinct_parent_part_masks(
-                    name, mask, other_name, other, self.scene_entities)
-                   for other_name, other in list(masks.items())[:index]):
-                masks[name] = np.zeros(mask.shape, bool)
-                self.tracking_quality[name].update(self._unobserved(name, frame.get("control_steps"),
-                                                                  "overlapping_entity_masks"))
-        self.rgb, self.masks, self.support_masks = rgb.copy(), masks, supports
-        self.cloud, self.depth, self.visual_motion = cloud, np.array(frame["depth_m"], copy=True), visual_motion
-        self.reference_clouds, self.reference_rgbs = reference_clouds, reference_rgbs
+            self.visual_motion[name] = motion
+            self.tracking_quality[name] = quality
+        self.rgb, self.masks = rgb.copy(), masks
+        self.depth = depth.copy()
+        self.__dict__.pop("cloud", None)
         self.alternate_surfaces = alternate_surfaces
-        self.robot_self_mask = frame.get("robot_self_mask")
-        if self.robot_self_mask is not None:
-            self.robot_self_mask = self.robot_self_mask.copy()
+        self.robot_self_mask = None if robot_mask is None else robot_mask.copy()
         return masks
 
 
@@ -1183,21 +862,18 @@ class RGBDWaypointAdapter:
     """Simulation sensor harness; the perception code has no environment reference."""
 
     def __init__(self, *, read_camera, motion, read_wrist=None, clock=time.monotonic, preview_transit_ik=True,
-                 cameras_tied_to_control_step=False):
-        from jev_robot.waypoint_sensor_memory import ScenePatchMemory
-
+                 cameras_tied_to_control_step=False, arm_sides=(), select_active_arm=None):
         self.camera_reader, self.motion, self.clock = read_camera, motion, clock
         self.wrist_reader = read_wrist
         self.cameras_tied_to_control_step = cameras_tied_to_control_step
+        self.arm_sides = tuple(arm_sides)
+        self.select_active_arm = select_active_arm
         self.preview_transit_ik = preview_transit_ik
         self.tracker = MaskTracker()
-        self.scene_patch_memory = ScenePatchMemory()
         self.episode = uuid.uuid4().hex
         self.sequence = 0
         self.scene = self.spec = self.frame = self.grounder = None
-        self.operation_families = None
         self.frame_digest = None
-        self.snapshot_entities = set()
         self.goal_evidence = {}
         self.goal_history = {}
         self.goal_digest = None
@@ -1205,15 +881,16 @@ class RGBDWaypointAdapter:
         self.request_goal_indices = []
         self.request_placement_checks = {}
         self.placement_relations = {}
+        self.sorting_fragment = None
+        self.sorting_search_hints = {}
         self.hinged_closures = {}
         self.ordered_closure_predecessors = set()
         self.release_tracker = PlacementReleaseEvidence()
         self.placement_observations = {}
         self.placement_view_reviews = {}
-        self.coupling = {}
+        self.coupling = defaultdict(VisualMotionCoupling)
         self.origin_control_steps = None
         self.packet = None
-        self.views = None
         self.perception_seconds = 0.
         self.wrist_frame = None
         self.capture_robot_state = None
@@ -1226,8 +903,12 @@ class RGBDWaypointAdapter:
         self.self_mask_steps = None
         self.self_mask = None
         self.wrist_cloud = None
-        self.alternate_fixed_cloud = None
         self.wrist_masks = {}
+        self.pickup_contact_views = {}
+        self.pickup_self_masks = {}
+        self.pickup_surface_masks = {}
+        self.pickup_options = None
+        self.pickup_sorting_targets = None
         self.wrist_self_mask_key = None
         self.wrist_self_mask = None
         self.local_timings = {name: 0. for name in (
@@ -1240,14 +921,16 @@ class RGBDWaypointAdapter:
         from jev_robot.waypoint_planner import planner_config
 
         self.skills, self.options, self.emit, self.check_stop = skills, options, emit, check_stop
-        if not callable(getattr(skills, "segment_object", None)):
-            raise JevError("Sensor waypoint needs the installed SAM3 segmentation skill before any model request")
+        if not all(callable(getattr(skills, name, None)) for name in ("segment_object", "start_video_tracking")):
+            raise JevError("Sensor waypoint needs the SAM3.1 segmentation and video-tracking service")
         if options["max_gpt_calls"] < 2:
-            raise JevError("Sensor mode needs a GPT scene-grounding request and at least one waypoint request")
-        config = planner_config(model=options.get("gpt_model"), reasoning_effort=options.get("gpt_reasoning_effort"),
+            raise JevError("Sensor mode needs a VLM scene-grounding request and at least one waypoint request")
+        provider = options.get("vlm_provider", "gpt")
+        config = planner_config(provider=provider, model=options.get("gpt_model"),
+                                reasoning_effort=options.get("gpt_reasoning_effort"),
                                 require_images=True)
         if not config.supports_images:
-            raise JevError("Sensor waypoint requires an image-capable GPT model")
+            raise JevError("Sensor waypoint requires an image-capable VLM model")
         self.grounding_last_failure = None
 
         def grounding_event(kind, message, data):
@@ -1259,34 +942,20 @@ class RGBDWaypointAdapter:
                     self.grounding_last_failure = data.get("response", {})
             emit(kind, message, data)
 
-        self.grounder = TaskInterpreter(provider="gpt", archive=archive / "sensor-perception", emit=grounding_event,
+        self.grounder = TaskInterpreter(provider=provider, archive=archive / "sensor-perception", emit=grounding_event,
             check_stop=check_stop, max_calls=min(MODEL_REQUEST_ATTEMPTS, options["max_gpt_calls"] - 1),
             timeout=None, config=config)
         self.grounding_archive = archive / "sensor-perception"
 
     def bind_task(self, *, instruction, _correction=None):
         self.check_stop()
-        self.operation_families = None
         state = self.motion.get_robot_state()
-        steps = state["control_steps"]
-        self.frame = self._fixed_capture(steps, state=state)
-        validate_capture(self.frame)
+        self.frame, self.frame_digest = self._visual_capture(state)
+        self.capture_robot_state = state
         height, width = self.frame["rgb"].shape[:2]
-        self._capture_wrist(steps)
-        captures = [("fixed", self.frame)]
-        if self.wrist_frame is not None:
-            captures.append(("wrist", self.wrist_frame))
-        views, images, labels = [], [], []
-        for name, frame in captures:
-            metadata, pair = view_packet(frame, name, include_metric_samples=False)
-            views.append(metadata)
-            images.extend(pair)
-            labels.extend([name + " RGB", name + " metric depth"])
-        details, detail_images, detail_labels = registration_details(self.frame)
-        images.extend(detail_images)
-        labels.extend(detail_labels)
+        views, images, labels = self._camera_views()
         registration_state = {"instruction": instruction, "image_size_wh": [width, height],
-            "sensor_views": {"views": views, "image_order": labels, "registration_details": details,
+            "sensor_views": {"views": views, "image_order": labels,
                 "localization_camera": "fixed", "wrist_status": self.wrist_status}}
         system = SCENE_SYSTEM
         if _correction is not None:
@@ -1331,7 +1000,7 @@ class RGBDWaypointAdapter:
         # SAM localizes registered entities; a prompted mask cannot prove a new part exists.
         _write_json(self.grounding_archive / "scene-normalized.json", {
             "input_coordinate_space": registration.coordinate_space, "image_size_wh": [width, height],
-            "scene": self.scene.model_dump(), "operation_families": registration.operation_families})
+            "scene": self.scene.model_dump()})
         if self.scene.blocked_reason:
             self.emit("waypoint_sensor_grounding_note", "Continue with registered targets despite grounding uncertainty",
                       {"reason": self.scene.blocked_reason})
@@ -1346,40 +1015,46 @@ class RGBDWaypointAdapter:
             self.local_timings["initialization_seconds"] += elapsed
             self.perception_seconds += elapsed
         if conflict is not None:
-            unresolved = isinstance(conflict, SceneFeatureMaskUnresolved)
+            if isinstance(conflict, SceneFeatureMaskUnresolved):
+                guidance = ("SAM text and localized box prompts could not uniquely measure the registered "
+                            "interaction feature. Reinspect its visible identity and localization. A missing SAM mask "
+                            "does not prove the part is absent. Do not substitute the parent body for the feature.")
+                image_label = "prior fixed RGB: unresolved SAM interaction feature"
+            elif isinstance(conflict, SceneEntityMaskUnresolved):
+                guidance = ("SAM could not uniquely measure the registered entity. Reinspect the proposed box "
+                            "and register a distinct visible area. For a destination, use a visibly localized "
+                            "interior region with measurable depth and keep it linked to the container.")
+                image_label = "prior fixed RGB: unresolved SAM visual entity"
+            else:
+                guidance = ("SAM resolved these IDs to substantially the same visible support. Represent an "
+                            "interaction feature within one visible entity when its body cannot be localized "
+                            "separately. For a destination, localize distinct visible interior pixels instead "
+                            "of restating the container boundary. Do not invent a hidden center "
+                            "or silently accept two labels for the same surface.")
+                image_label = "prior fixed RGB: actual conflicting SAM mask bounds"
             correction = {**conflict.details, "proposed_scene": self.scene.model_dump(),
                 "capture_sha256": capture_digest(self.frame), "output_not_activated": True,
-                "instruction": ("SAM text and localized box prompts could not uniquely measure the registered "
-                    "interaction feature. Reinspect its visible identity and localization. A missing SAM mask "
-                    "does not prove the part is absent. Do not substitute the parent body for the feature. "
-                    "Correct the registration from camera evidence while preserving the full instruction, "
-                    "qualifiers and goal semantics." if unresolved else
-                    "SAM resolved these IDs to substantially the same visible support. "
-                    "Correct the visual registration, not the task. Represent an interaction feature "
-                    "within one visible entity when its body cannot be localized separately, or supply "
-                    "distinct supported regions. Preserve the full instruction, qualifiers and goal semantics. "
-                    "Do not invent a hidden center or silently accept two labels for the same surface.")}
+                "instruction": guidance + " Correct the registration from camera evidence while preserving "
+                    "the full instruction, qualifiers and goal semantics."}
             _write_json(self.grounding_archive / f"scene-conflict-{self.grounder.calls:02d}.json", correction)
             self.emit("waypoint_sensor_grounding_conflict", "SAM support conflict; no task motion was activated", correction)
             self.scene = None
             if _correction is not None or self.grounder.calls >= getattr(self.grounder, "max_calls", self.options["max_gpt_calls"] - 1):
                 raise JevError(str(conflict) + "; bounded visual correction budget exhausted; no fallback or task motion was used.")
             _, annotated = view_packet(self.frame, "prior_fixed_conflict", masks=conflict.masks)
-            correction_input = {"feedback": correction, "image": annotated[0]}
-            if unresolved:
-                correction_input["image_label"] = "prior fixed RGB: unresolved SAM interaction feature"
+            correction_input = {"feedback": correction, "image": annotated[0], "image_label": image_label}
             return self.bind_task(instruction=instruction, _correction=correction_input)
         if self.tracker.registration_recoveries:
             diagnostics = {"recoveries": self.tracker.registration_recoveries,
                            "capture_sha256": capture_digest(self.frame)}
             _write_json(self.grounding_archive / "scene-mask-recovery.json", diagnostics)
-            self.emit("waypoint_sensor_mask_recovery", "Localized SAM box resolved registered visual features",
+            self.emit("waypoint_sensor_mask_recovery", "Localized SAM box resolved registered visual entities",
                       diagnostics)
         entities = {item.id: Entity(id=item.id,
             kind="region" if item.measurement_role in {"support_surface", "target_region"} else (
                 "link" if item.parent_id else "rigid_body"),
             interactive=item.measurement_role not in {"support_surface", "target_region"}, parent_id=item.parent_id,
-            mechanics={"visual_description": item.description, "identity_source": "RGB localization and SAM3 mask",
+            mechanics={"visual_description": item.description, "identity_source": "RGB localization and SAM3.1 mask",
                        "description_scope": "initial registration appearance reference, not a current spatial fact",
                        "semantic_segmentation_label": item.semantic_label,
                        "measurement_role": item.measurement_role,
@@ -1393,6 +1068,11 @@ class RGBDWaypointAdapter:
             "robot.gripper_aperture_m": Metric(entity_id="robot", kind="number", unit="m", source="encoder/fingers"),
             "safety.clear": Metric(entity_id="robot", kind="bool", unit="1", source="device_io/robot_guard"),
             "task.success": Metric(entity_id="robot", kind="bool", unit="1", source="sensor_verifier/visual_goals")}
+        if self.arm_sides:
+            metrics["robot.active_arm"] = Metric(entity_id="robot", kind="str", unit="1", source="device_io/arm_selection")
+            for side in self.arm_sides:
+                for field in ("tcp_position", "tcp_orientation", "gripper_command", "gripper_aperture_m"):
+                    metrics[f"robot.{side}.{field}"] = metrics[f"robot.{field}"].model_copy()
         tactile_available = bool(finger_contact_values(state.get("finger_contacts")))
         if tactile_available:
             metrics.update({name: Metric(entity_id="robot", kind="bool", unit="1", source=FINGER_CONTACT_SOURCE)
@@ -1404,7 +1084,7 @@ class RGBDWaypointAdapter:
                     ("visible_extent_m", "vector", "m"), ("depth_valid_ratio", "number", "1"),
                     ("motion_coupled", "bool", "1")):
                 metrics[item.id + "." + suffix] = Metric(entity_id=item.id, kind=kind, unit=unit,
-                    source="sensor_fusion/visual_encoder_coupling" if suffix == "motion_coupled" else "rgbd/sam3_surface")
+                    source="sensor_fusion/visual_encoder_coupling" if suffix == "motion_coupled" else "rgbd/sam31_surface")
         goals = []
         for index, goal in enumerate(self.scene.goals):
             reference = f"goal_{index}.satisfied"
@@ -1422,7 +1102,8 @@ class RGBDWaypointAdapter:
             terminal_policy={"verifier": "robot_sensors", "automatic_cleanup": False,
                 "semantics": "current visual evidence; a model judgment, not official task truth"},
             capabilities=["cartesian_increment", "world_rotation_increment", "coupled_pose_increment",
-                          "gripper_command", "bounded_wait", "frozen_reference", "short_path", "snapshot"],
+                          "gripper_command", "bounded_wait", "frozen_reference", "short_path", "snapshot",
+                          "segment_surface"],
             unsupported=["force_control", "compliance", "follow_frame", "free_axis_optimization",
                          "continuous_collision_guarantee", "hidden_object_pose", "full_object_orientation",
                          "tactile_contact", "hidden_articulation_state"], metrics=metrics, frames=["world"],
@@ -1457,7 +1138,14 @@ class RGBDWaypointAdapter:
             geometry = self.motion.robot_tool_geometry()
             if geometry is not None:
                 self.spec.tool["geometry"] = geometry
-        self.operation_families = registration.operation_families
+        if self.arm_sides:
+            self.spec.capabilities.append(ARM_SELECTION)
+            self.spec.tool["arm_sides"] = list(self.arm_sides)
+        if self.select_active_arm is not None:
+            selection = self.select_active_arm(self.frame, self.scene, self.tracker)
+            if selection is not None:
+                self.spec.tool["suggested_initial_arm"] = selection["selected_arm"]
+                self.emit("waypoint_arm_hint", "Initial arm suggestion from RGB-D and IK probes", selection)
         self.emit("waypoint_sensor_grounded", "Visual entities and goals registered without simulator metadata",
                   {"scene": self.scene.model_dump(), "perception_gpt": self.grounder.summary()})
         return self.spec.model_dump()
@@ -1467,7 +1155,9 @@ class RGBDWaypointAdapter:
         self.check_stop()
         state = self.motion.get_robot_state()
         self.origin_control_steps = state["control_steps"]
-        validate_capture(self.camera_reader())
+        # Registration and the first observation can share this exact capture on a paused robot.
+        self.frame, self.frame_digest = self._visual_capture(state)
+        self.capture_robot_state = state
         result = {"kind": "current_rgbd_and_encoders", "status": "ready", "actual_seconds": 0.,
                   "task_actions": False, "source": "rgbd_and_encoders"}
         self.emit("waypoint_scene_ready", "Current scene available for planning", result)
@@ -1475,6 +1165,272 @@ class RGBDWaypointAdapter:
 
     def read_monitor(self):
         return self.read(detailed=False)
+
+    def _reorient_mug(self, target):
+        entity = getattr(self.spec, "entities", {}).get(target)
+        return bool(entity and entity.kind == "rigid_body"
+                    and self.spec.tool.get("geometry", {}).get("source") == "robolab_panda_gripper_open_target"
+                    and mug_goal(target, entity.mechanics, self.spec.goal_tree))
+
+    def measure_wrist_pickup(self, target, capture):
+        frame = self.wrist_frame
+        if frame is None or capture is None or capture != self.frame_digest:
+            return {"status": "view_unavailable"}
+        surface = self.surfaces.get(target, {})
+        samples = np.asarray(surface.get("surface_samples_world_m", []), float).reshape(-1, 3)
+        # The sparse planner samples include extrema on occluded side faces.
+        # Use the same-frame registered depth before falling back to a text
+        # search that may return every instance of a repeated object.
+        fixed = self.tracker.masks.get(target)
+        if (self.tracker.cloud is not None and fixed is not None and "bounds" in surface
+                and surface.get("measurement_camera", "fixed") == "fixed"
+                and target not in self.tracker.temporary_occlusions):
+            low, high = np.asarray(surface["bounds"])
+            points = self.tracker.cloud[fixed]
+            points = points[points_in_bounds(points, low - .01, high + .01)]
+            if len(points) > len(samples):
+                samples = points[::max(1, (len(points) + 2047) // 2048)]
+        selected, consistent, *_ = projected_depth_support(frame, validate_capture(frame), samples)
+        pixels = np.unique(selected[consistent], axis=0)
+        if len(pixels) >= 30:
+            box = [*pixels.min(axis=0).tolist(), *(pixels.max(axis=0) + 1).tolist()]
+
+            def matching(prompt, semantic=False):
+                instances = self.tracker._segment(frame, self.skills, prompt, semantic=semantic, cache={})
+                return [mask for mask in _localized_masks(instances, frame["depth_m"].shape, box)
+                        if mask[pixels[:, 1], pixels[:, 0]].mean() > .5]
+
+            # A fixed camera may only see the circular base. Its projected box
+            # crops off a newly visible handle. Keep the same depth identity test.
+            masks = []
+            if self._reorient_mug(target) and callable(getattr(self.skills, "segment_object_text", None)):
+                label = self.spec.entities[target].mechanics.get("semantic_segmentation_label") or "mug"
+                masks = matching(label, semantic=True)
+            if len(masks) != 1:
+                masks = matching(box)
+        else:
+            entity = self.spec.entities.get(target)
+            label = (entity.mechanics.get("semantic_segmentation_label") or entity.mechanics.get("visual_description")
+                     or target) if entity else target
+            instances = self.tracker._segment(frame, self.skills, label, semantic=True, cache={})
+            height, width = frame["depth_m"].shape
+            masks = _localized_masks(instances, (height, width), [0, 0, width, height])
+        return self._masked_surface(frame, masks, capture, "wrist", target)
+
+    def measure_surface(self, request, capture):
+        frame = self.wrist_frame if request.camera == "wrist" else self.frame
+        if capture is None or capture != self.frame_digest or frame is None:
+            return {"status": "view_unavailable"}
+        box = validate_box(request.box_xyxy_pixels, frame["rgb"].shape)
+        instances = self.tracker._segment(frame, self.skills, box, cache={})
+        masks = _localized_masks(instances, frame["depth_m"].shape, box)
+        return self._masked_surface(frame, masks, capture, request.camera, request.description)
+
+    def _masked_surface(self, frame, masks, capture, camera, target=None):
+        if len(masks) != 1:
+            return {"status": "unresolved_mask", "localized_instances": len(masks)}
+        mask = masks[0]
+        if frame.get("robot_self_mask") is not None:
+            mask = mask & ~frame["robot_self_mask"]
+        depth = frame["depth_m"]
+        calibration = validate_capture(frame)
+        if np.count_nonzero(mask & (depth > calibration.near_m) & (depth < calibration.far_m)) < 30:
+            return {"status": "unresolved_depth"}
+        cloud = self._pickup_cloud(camera, frame)
+        geometry = _measure_surface(depth, cloud, mask, calibration, True)
+        target = match_pickup_description(target, geometry["bounds"], getattr(self.spec, "entities", {}), self.surfaces)
+        # Keep the actual segment_surface pixels for admission, including
+        # unregistered wrist targets. They never become tracking identities.
+        self.pickup_surface_masks[camera, tuple(geometry["mask_box_xyxy_pixels"])] = mask
+        low, high = np.asarray(geometry["bounds"])
+        tool = self.spec.tool.get("geometry", {}) if self.spec is not None else {}
+        margin = max(.25 * np.linalg.norm(high - low), tool.get("full_open_inner_pad_gap_m") or 0.)
+        nearby = points_in_bounds(cloud, low - margin, high + margin)
+        nearby &= ~mask & (depth > calibration.near_m) & (depth < calibration.far_m)
+        if frame.get("robot_self_mask") is not None:
+            nearby &= ~frame["robot_self_mask"]
+        views = self._pickup_views(camera, cloud, mask, target)
+        planning = pickup_context(geometry, camera, views, tool, self.capture_robot_state,
+                                  sorting_fragment=self.sorting_fragment, measured_outline=True,
+                                  reorient_mug=self._reorient_mug(target))
+        if planning.get("ranked_local_approaches"):
+            planning["ranked_local_approaches"] = checked_pickup_routes(
+                planning["ranked_local_approaches"], geometry, views, tool, self.capture_robot_state, evidence=planning,
+                supports=self._pickup_supports())
+        return {"status": "measured", "capture_sha256": capture, "measurement_camera": camera,
+                "source": "sam_mask_and_same_frame_depth",
+                "pickup_planning": planning,
+                "geometry": geometry, "surroundings": {
+                    "query_bounds_world_m": [(low - margin).tolist(), (high + margin).tolist()],
+                    "surface_samples_world_m": spatial_surface_samples(cloud[nearby]).tolist(),
+                    "scope": "Visible depth outside the target mask, including support and nearby objects; "
+                             "unsampled space is unknown."}}
+
+    def _pickup_supports(self):
+        return [self.surfaces[e.id]["position"][2] for e in getattr(self.scene, "entities", ())
+                if e.measurement_role == "support_surface" and "position" in self.surfaces.get(e.id, {})]
+
+    def _pickup_views(self, primary, cloud, mask, target=None):
+        views = {}
+        for camera, frame in (("fixed", self.frame), ("wrist", self.wrist_frame)):
+            if frame is None:
+                continue
+            if camera == primary:
+                points, support = cloud, mask
+            else:
+                points = self._pickup_cloud(camera, frame)
+                support = (self.tracker.masks if camera == "fixed" else self.wrist_masks).get(target)
+            robot_mask = frame.get("robot_self_mask")
+            if (robot_mask is None and self.spec is not None
+                    and self.spec.tool.get("geometry", {}).get("source") == "robolab_panda_gripper_open_target"):
+                if camera not in self.pickup_self_masks:
+                    self.pickup_self_masks[camera] = panda_pickup_self_mask(points, self.capture_robot_state)
+                robot_mask = self.pickup_self_masks[camera]
+            views[camera] = points, robot_mask, support if support is not None and support.any() else None
+        return views
+
+    def _pickup_cloud(self, camera, frame):
+        points = self.tracker.cloud if camera == "fixed" else self.wrist_cloud
+        if points is None:
+            calibration = validate_capture(frame)
+            points = unproject_depth(frame["depth_m"], calibration)
+            points[frame["depth_m"] <= calibration.near_m] = np.nan
+            if camera == "wrist":
+                self.wrist_cloud = points
+        return points
+
+    def sorting_search(self, container):
+        from jev_robot.waypoint_sensor_multiview import occluded_sorting_view
+
+        if self.wrist_frame is None or container not in self.surfaces:
+            return None
+        supports = [self.surfaces[e.id] for e in self.scene.entities
+                    if e.measurement_role == "support_surface" and e.id in self.surfaces]
+        if not supports:
+            return None
+        support = max(supports, key=lambda item: np.prod(item["visible_extent_world_m"][:2]))
+        cue = occluded_sorting_view(self.frame, self.wrist_frame, self.surfaces[container],
+                                    support, self.sorting_fragment)
+        if cue and "wrist_fragment_xyxy_pixels" in cue:
+            self.sorting_fragment = cue["inspect_world_m"]
+            self.sorting_search_hints.pop((container, "previous_wrist_fragment_recheck_only"), None)
+        elif not cue or cue["evidence"] != "previous_wrist_fragment_recheck_only":
+            self.sorting_fragment = None
+        if cue and "wrist_fragment_xyxy_pixels" not in cue and self.frame_digest:
+            # A predicted shadow is a fallback, not a new detection every
+            # time the wrist moves. Rim samples jitter with occlusion, so
+            # compare the destination, not the extrapolated camera aim.
+            key = (container, cue["evidence"])
+            center = np.mean(self.surfaces[container]["bounds"], axis=0)
+            prior = self.sorting_search_hints.get(key)
+            if prior and prior[0] != self.frame_digest and np.linalg.norm(center - prior[1]) < .05:
+                return None
+            self.sorting_search_hints[key] = (self.frame_digest, center)
+        return cue
+
+    def pickup_planning(self, *, sorting_targets=None):
+        from jev_robot.waypoint_sensor_multiview import surface_correspondences
+
+        if self.pickup_options is not None and self.pickup_sorting_targets == sorting_targets:
+            return self.pickup_options
+        if (self.capture_robot_state and self.capture_robot_state["gripper_command"] == "closed"
+                and any(c.result is True for c in self.coupling.values())):
+            return {}
+        tool = self.spec.tool.get("geometry", {})
+        goals = getattr(self.scene, "goals", ())
+        targets = set()
+        if sorting_targets is not None:
+            # The independent placement checklist is already protected.
+            # Only compute fresh geometry for the remaining outside bodies.
+            targets.update(sorting_targets)
+        elif goals:
+            for index in self._eligible_goal_indices():
+                ref = f"goal_{index}"
+                if self.goal_digest == self.frame_digest and self.goal_evidence.get(ref + ".satisfied") is True:
+                    continue
+                relation = self.placement_relations.get(ref)
+                ids = set(goals[index].entity_ids)
+                if relation:
+                    ids.difference_update((relation.container, relation.region))
+                targets.update(ids)
+        result = {}
+        wrist_calibration = validate_capture(self.wrist_frame) if self.wrist_frame is not None else None
+        for entity in self.scene.entities:
+            name = entity.id
+            if (goals or sorting_targets is not None) and name not in targets:
+                continue
+            surface = self.surfaces.get(name)
+            if (not surface or entity.measurement_role not in {"body", "interaction_feature"}
+                    or name in self.tracker.temporary_occlusions):
+                continue
+            primary = surface.get("measurement_camera", "fixed")
+            frame = self.frame if primary == "fixed" else self.wrist_frame
+            mask = (self.tracker.masks if primary == "fixed" else self.wrist_masks).get(name)
+            if frame is None or mask is None or not mask.any():
+                continue
+            cloud = self._pickup_cloud(primary, frame)
+            views = self._pickup_views(primary, cloud, mask, name)
+            registered_views = views.copy()
+            # A sparse cross-view correspondence is not a whole mouth or handle.
+            mug = self._reorient_mug(name)
+            if not mug and primary == "fixed" and "wrist" in views:
+                wrist_cloud, wrist_self, _ = views["wrist"]
+                match = surface_correspondences(cloud, frame["rgb"], mask, self.wrist_frame,
+                                                target_cloud=wrist_cloud, calibration=wrist_calibration)
+                if match is not None:
+                    wrist_mask = match["mask"]
+                    views["wrist"] = wrist_cloud, wrist_self, wrist_mask
+                    fixed_depth = np.median(frame['depth_m'][mask])
+                    wrist_depth = np.median(self.wrist_frame['depth_m'][wrist_mask])
+                    fixed_pitch = fixed_depth / frame["calibration"]["intrinsics"][0][0]
+                    wrist_pitch = wrist_depth / wrist_calibration.intrinsics[0, 0]
+                    threshold = 1.15 if self.pickup_contact_views.get(name) == 'wrist' else .8
+                    sample_pixels, consistent, *_ = projected_depth_support(self.wrist_frame,
+                        wrist_calibration, np.asarray(surface.get('surface_samples_world_m', [])).reshape(-1, 3))
+                    sample_count = len(surface.get('surface_samples_world_m', []))
+                    if (sample_count and len(np.unique(sample_pixels[consistent], axis=0)) >= .7 * sample_count
+                            and wrist_pitch < threshold * fixed_pitch):
+                        primary = 'wrist'
+                        surface = _measure_surface(self.wrist_frame['depth_m'], wrist_cloud, wrist_mask, wrist_calibration, True)
+            self.pickup_contact_views[name] = primary
+            # A cross-view match can have a finer pitch but sample only a few
+            # edges. Preserve a dense registered face for rectangular grasps.
+            registered = self.surfaces[name]
+            planes = registered.get("surface_planes", ())
+            flat = (tool.get("source") == "robolab_panda_gripper_open_target" and planes
+                    and abs(planes[0]["normal_world"][2]) >= .985)
+            if flat and surface is not registered:
+                result[name] = pickup_context(registered, "fixed", registered_views, tool, self.capture_robot_state)
+            if mug:
+                result[name] = pickup_context(surface, primary, views, tool, self.capture_robot_state, reorient_mug=True)
+            elif not result.get(name, {}).get("ranked_local_approaches"):
+                result[name] = pickup_context(surface, primary, views, tool, self.capture_robot_state)
+            if wrist_calibration is not None and (hint := result[name].get("inspect_handle")):
+                # Center the wrist camera, accounting for its measured offset from the TCP.
+                state = self.capture_robot_state
+                rotation = Rotation.from_quat(state["eef_quaternion_xyzw"]).as_matrix()
+                camera = wrist_calibration.camera_to_world
+                offset = rotation.T @ (camera[:3, 3] - state["eef_position"])
+                down = np.diag([1., -1., -1.]) @ camera[:3, :3].T @ rotation
+                view = hint["base_center_world_m"] + np.array([0., 0., .215]) - down @ offset
+                hint.update(view_tcp_world_m=view.round(4).tolist(),
+                            quaternion_xyzw=Rotation.from_matrix(down).as_quat().round(6).tolist())
+            if result[name].get("ranked_local_approaches"):
+                result[name]["ranked_local_approaches"] = checked_pickup_routes(
+                    result[name]["ranked_local_approaches"], registered, registered_views, tool,
+                    self.capture_robot_state, evidence=result[name], supports=self._pickup_supports())
+            if sorting_targets is not None and not any(
+                    option.get("open_path_checked") and option.get("test_lift_m")
+                    for option in result[name].get("ranked_local_approaches", ())):
+                del result[name]
+                continue
+            # A finer contact view can differ from the registered geometry.
+            if surface is not registered and result[name].get("contact_measurement_camera") == primary:
+                result[name]["contact_surface_samples_world_m"] = surface.get("surface_samples_world_m", [])
+        if self.geometry_digest is not None:
+            self.pickup_options = result
+            self.pickup_sorting_targets = sorting_targets
+        return result
 
     def query(self, request):
         request = ObservationRequest.model_validate(request)
@@ -1484,29 +1440,10 @@ class RGBDWaypointAdapter:
         requested = set(request.entity_ids) - {"robot"}
         if not requested:
             return
-        refresh = requested - self.snapshot_entities
-        started = time.monotonic()
-        before_calls = self.tracker.segmentation_calls
-        steps = self.capture_control_steps
-        if refresh:
-            self.packet = self.geometry_digest = self.goal_digest = None
-            self.goal_evidence.clear()
-            for name in refresh:
-                if self.tracker.masks[name].sum() >= 30:
-                    self.wrist_masks.pop(name, None)
-            try:
-                self.tracker.update(self.frame, self.skills, force_refresh_entity_ids=refresh)
-            finally:
-                elapsed = time.monotonic() - started
-                self.local_timings["tracking_seconds"] += elapsed
-                self.perception_seconds += elapsed
-            self.snapshot_entities.update(refresh)
-        self.emit("waypoint_sensor_mask_refresh", "Read-only current fixed-view mask refresh", {
+        self.emit("waypoint_sensor_snapshot", "Read-only snapshot of current SAM3.1 tracking", {
             "requested_entity_ids": sorted(requested),
-            "refreshed_entity_ids": sorted(name for name in refresh
-                if self.tracker.tracking_quality[name].get("keyframe_refreshed")),
-            "sam_calls": self.tracker.segmentation_calls - before_calls,
-            "control_steps": steps, "physics_advanced": False})
+            "visible_entity_ids": sorted(requested & self.surfaces.keys()),
+            "control_steps": self.capture_control_steps, "physics_advanced": False})
 
     def _visual_capture(self, state):
         if (self.cameras_tied_to_control_step and self.frame_digest is not None
@@ -1518,7 +1455,7 @@ class RGBDWaypointAdapter:
         fixed_digest = capture_digest(frame)
         digest = hashlib.sha256((fixed_digest + wrist_digest + json.dumps(_jsonable({key: state.get(key) for key in (
             "joint_positions", "joint_velocities", "gripper_positions", "gripper_velocities", "gripper_command",
-            "eef_position", "eef_quaternion_xyzw", "motion_limits", "control_steps")}),
+            "eef_position", "eef_quaternion_xyzw", "arm", "arm_feedback", "motion_limits", "control_steps")}),
             sort_keys=True)).encode())
         for capture in (frame, self.wrist_frame):
             mask = None if capture is None else capture.get("robot_self_mask")
@@ -1537,8 +1474,11 @@ class RGBDWaypointAdapter:
         self.local_timings["capture_seconds"] += tracking_started - started
         if digest != self.frame_digest:
             self.wrist_masks = {}
-            self.snapshot_entities.clear()
+            self.pickup_self_masks.clear()
+            self.pickup_surface_masks.clear()
+            panda = self.spec.tool.get("geometry", {}).get("source") == "robolab_panda_gripper_open_target"
             masks = self.tracker.update(frame, self.skills,
+                on_hand=panda_hand_overlap(state) if panda and state.get("gripper_positions") is not None else None,
                 alternate=self._alternate_observation if self.wrist_frame is not None else None)
         else:
             # One capture contributes motion once, including wrist/occluded tracks.
@@ -1556,25 +1496,35 @@ class RGBDWaypointAdapter:
             self.packet = None
         self.frame_digest = digest
         values = self._robot_values(state)
-        fingers = state.get("gripper_positions")
         tcp = np.asarray(state["eef_position"])
+        closed = state["gripper_command"] == "closed"
         geometry = {}
         if digest != self.geometry_digest or (detailed and not self.geometry_detailed):
+            self.pickup_options = None
             self.packet = None  # A same-capture upgrade from monitor to detailed geometry also changes model inputs.
-            cloud = self.tracker.cloud
-            self.surfaces = {name: self.tracker.alternate_surfaces[name] if name in self.tracker.alternate_surfaces else
-                {**measured_geometry(frame, mask, cloud=cloud, detailed=detailed), "measurement_camera": "fixed"}
-                for name, mask in masks.items() if name not in self.tracker.temporary_occlusions}
+            self.surfaces = {}
             self.surface_radii = {}
-            for name, measured in self.surfaces.items():
-                if measured.get("measurement_camera") == "wrist":
+            for name, mask in masks.items():
+                if name in self.tracker.temporary_occlusions:
+                    continue
+                if name in self.tracker.alternate_surfaces:
+                    self.surfaces[name] = self.tracker.alternate_surfaces[name]
+                    if not closed:
+                        continue
                     if self.wrist_cloud is None:
                         self.wrist_cloud = unproject_depth(self.wrist_frame["depth_m"], validate_capture(self.wrist_frame))
                     measured_points = self.wrist_cloud[self.wrist_masks[name]]
+                    measured_points = measured_points[np.isfinite(measured_points).all(axis=1)]
                 else:
-                    measured_points = cloud[masks[name]]
-                measured_points = measured_points[np.isfinite(measured_points).all(axis=1)]
-                self.surface_radii[name] = float(np.max(np.linalg.norm(measured_points - tcp, axis=1), initial=0.))
+                    window, cloud = self.tracker.surface_window(mask)
+                    local = mask[window]
+                    measured_points = cloud[local]
+                    support = self.tracker.tracking_quality[name]
+                    self.surfaces[name] = {**_surface_stats(cloud, local, measured_points, window,
+                        support["mask_pixels"], support["depth_filter"], detailed and name in self.scene.planning_entities),
+                        "measurement_camera": "fixed"}
+                if closed:
+                    self.surface_radii[name] = float(np.max(np.linalg.norm(measured_points - tcp, axis=1), initial=0.))
             self.geometry_digest = digest
             self.geometry_detailed = detailed
         for name, mask in masks.items():
@@ -1585,11 +1535,11 @@ class RGBDWaypointAdapter:
             measured = self.surfaces[name]
             point = np.asarray(measured["position"])
             visual_motion = self.tracker.visual_motion[name]
-            coupled = self.coupling.setdefault(name, VisualMotionCoupling())
+            coupled = self.coupling[name]
             values[name + ".motion_coupled"] = coupled.update(tcp=tcp,
                 translation=visual_motion["translation_world_m"], epoch=visual_motion["epoch"],
-                closed=state["gripper_command"] == "closed", seconds=float(steps) / CONTROL_HZ,
-                orientation=state["eef_quaternion_xyzw"], surface_radius=self.surface_radii[name])
+                closed=closed, seconds=float(steps) / CONTROL_HZ,
+                orientation=state["eef_quaternion_xyzw"] if closed else None, surface_radius=self.surface_radii.get(name))
             values[name + ".position"], values[name + ".visible"] = point.tolist(), True
             values.update({f"{name}.{axis}_m": float(point[index]) for index, axis in enumerate("xyz")})
             visible_bounds = np.asarray(measured["bounds"])
@@ -1597,7 +1547,7 @@ class RGBDWaypointAdapter:
             values[name + ".visible_max_z_m"] = float(visible_bounds[1, 2])
             values[name + ".visible_extent_m"] = measured["visible_extent_world_m"]
             values[name + ".depth_valid_ratio"] = float(measured["depth_valid_ratio"])
-            geometry[name] = VisibleBounds(bounds_world_m=measured["bounds"], source="rgbd/sam3_surface",
+            geometry[name] = VisibleBounds(bounds_world_m=measured["bounds"], source="rgbd/sam31_surface",
                                            captured_at=now, expires_at=now + 300,
                                            measurements={**{key: value for key, value in measured.items() if key != "bounds"},
                                                "visual_motion": self.tracker.visual_motion[name],
@@ -1614,27 +1564,44 @@ class RGBDWaypointAdapter:
             goal_values.append(value)
         values["task.success"] = True if all(value is True for value in goal_values) else (
             False if any(value is False for value in goal_values) else None)
-        facts = {name: SensorFact(value=value, availability="unknown" if value is None else "known",
-            source=self.spec.metrics[name].source, captured_at=now, expires_at=now + 300) for name, value in values.items()}
+        sample = self._sensor_sample(state, values, now, geometry)
         finished = time.monotonic()
         self.local_timings["geometry_seconds"] += finished - geometry_started
         self.perception_seconds += finished - started
-        return SensorSample(episode_id=self.episode, sequence=self.sequence,
-            elapsed_seconds=float(steps - self.origin_control_steps) / CONTROL_HZ, captured_at=now,
-            expires_at=now + 300, monitor_interval_seconds=1. / CONTROL_HZ, facts=facts, geometry=geometry,
-            robot=RobotFeedback(joint_positions=state["joint_positions"], joint_velocities=state.get("joint_velocities"),
-                gripper_positions=fingers, gripper_velocities=state.get("gripper_velocities"),
-                execution_budget_remaining_seconds=state.get("execution_budget_remaining_seconds")))
+        return sample
 
-    @staticmethod
-    def _robot_values(state):
+    def _robot_values(self, state):
         tcp = np.asarray(state["eef_position"])
         fingers = state.get("gripper_positions")
-        return {"robot.tcp_position": state["eef_position"], "robot.tcp_orientation": state["eef_quaternion_xyzw"],
+        values = {"robot.tcp_position": state["eef_position"], "robot.tcp_orientation": state["eef_quaternion_xyzw"],
             "robot.gripper_command": state["gripper_command"],
             "robot.gripper_aperture_m": float(np.abs(fingers).sum()) if fingers is not None else None,
             "safety.clear": bool(np.isfinite(state["joint_positions"]).all() and np.isfinite(tcp).all()),
             **finger_contact_values(state.get("finger_contacts"))}
+        if self.arm_sides:
+            values["robot.active_arm"] = state["arm"]
+            for side in self.arm_sides:
+                feedback = state["arm_feedback"][side]
+                for field in ("tcp_position", "tcp_orientation", "gripper_command", "gripper_aperture_m"):
+                    values[f"robot.{side}.{field}"] = feedback[field]
+        return values
+
+    def select_arm(self, side):
+        self.check_stop()
+        if side not in self.arm_sides:
+            raise ValueError(f"Unavailable waypoint arm: {side}")
+        if not self.motion.select_arm(side):
+            return False
+        # These estimators compare the selected tool across observations.
+        self.coupling.clear()
+        self.pickup_contact_views.clear()
+        self.pickup_self_masks.clear()
+        self.pickup_surface_masks.clear()
+        self.release_tracker = PlacementReleaseEvidence()
+        self.placement_observations = {}
+        self.placement_view_reviews.clear()
+        self.packet = self.pickup_options = self.geometry_digest = self.capture_robot_state = None
+        return True
 
     def read_terminal(self):
         """After official success, refresh robot safety only; do not reacquire objects."""
@@ -1644,10 +1611,24 @@ class RGBDWaypointAdapter:
     def read_motion_feedback(self):
         self.check_stop()
         state = self.motion.get_robot_state()
-        if (self.placement_relations and self.release_tracker.previous_command == "closed"
-                and state["gripper_command"] == "open"):
-            # Record payload and container surfaces at release for the later withdrawal comparison.
+        previous = self.capture_robot_state
+        if previous is None or (self.placement_relations and self.release_tracker.previous_command == "closed"
+                                and state["gripper_command"] == "open"):
             return self.read(detailed=False, state=state)
+        fingers = state.get("gripper_positions")
+        if (fingers is not None and previous.get("gripper_positions") is not None
+                and np.linalg.norm(np.subtract(fingers, previous["gripper_positions"])) > .002):
+            return self.read(detailed=False, state=state)
+        # Bound open-hand frame gaps so a released part is not tracked across a long reach
+        # as if still attached to the fingers. Closed-hand co-motion needs finer samples.
+        travel = np.linalg.norm(np.subtract(state["eef_position"], previous["eef_position"]))
+        if travel >= .05:
+            return self.read(detailed=False, state=state)
+        if state["gripper_command"] == "closed":
+            angle = (Rotation.from_quat(state["eef_quaternion_xyzw"])
+                     * Rotation.from_quat(previous["eef_quaternion_xyzw"]).inv()).magnitude()
+            if previous["gripper_command"] != "closed" or travel >= .01 or angle >= .1:
+                return self.read(detailed=False, state=state)
         self.encoder_monitor_reads += 1
         return self._encoder_sample(state)
 
@@ -1656,20 +1637,21 @@ class RGBDWaypointAdapter:
         self.sequence += 1
         if self.origin_control_steps is None:
             self.origin_control_steps = state["control_steps"]
-        values = self._robot_values(state)
+        return self._sensor_sample(state, self._robot_values(state), now, {})
+
+    def _sensor_sample(self, state, values, now, geometry):
         facts = {name: SensorFact(value=value, availability="unknown" if value is None else "known",
             source=self.spec.metrics[name].source, captured_at=now, expires_at=now + 300)
             for name, value in values.items()}
         return SensorSample(episode_id=self.episode, sequence=self.sequence,
             elapsed_seconds=(state["control_steps"] - self.origin_control_steps) / CONTROL_HZ,
-            captured_at=now, expires_at=now + 300, monitor_interval_seconds=1. / CONTROL_HZ, facts=facts,
+            captured_at=now, expires_at=now + 300, monitor_interval_seconds=1. / CONTROL_HZ, facts=facts, geometry=geometry,
             robot=RobotFeedback(joint_positions=state["joint_positions"], joint_velocities=state.get("joint_velocities"),
                 gripper_positions=state.get("gripper_positions"), gripper_velocities=state.get("gripper_velocities"),
                 execution_budget_remaining_seconds=state.get("execution_budget_remaining_seconds")))
 
     def _fixed_capture(self, steps, *, state=None):
         frame = self.camera_reader()
-        self.alternate_fixed_cloud = None
         capture_steps = frame.get("control_steps", frame.get("camera", {}).get("control_steps"))
         if capture_steps is not None and capture_steps != steps:
             raise JevError("Fixed RGB-D capture is not from the same encoder/control tick")
@@ -1730,119 +1712,64 @@ class RGBDWaypointAdapter:
 
         if self.wrist_cloud is None:
             self.wrist_cloud = unproject_depth(self.wrist_frame["depth_m"], validate_capture(self.wrist_frame))
-        if self.alternate_fixed_cloud is None:
-            self.alternate_fixed_cloud = unproject_depth(self.frame["depth_m"], validate_capture(self.frame))
-        for camera, frame, cloud in (("fixed", self.frame, self.alternate_fixed_cloud),
-                                     ("wrist", self.wrist_frame, self.wrist_cloud)):
-            result = surface_correspondences(source_cloud, source_rgb, support, frame, target_cloud=cloud)
-            if result is not None:
-                if camera == "wrist":
-                    self.wrist_masks[name] = result["mask"]
-                return {**result, "camera": camera, "surface_reference": {
-                    "points": cloud[result["mask"]], "rgb": frame["rgb"][result["mask"]]}, "geometry": {
-                    **measured_geometry(frame, result["mask"], cloud=cloud), "measurement_camera": camera}}
-        return None
+        frame, cloud = self.wrist_frame, self.wrist_cloud
+        result = surface_correspondences(source_cloud, source_rgb, support, frame, target_cloud=cloud)
+        if result is None:
+            return None
+        mask = self.wrist_masks[name] = result["mask"]
+        return {**result, "surface_reference": {"points": cloud[mask], "rgb": frame["rgb"][mask]},
+                "geometry": {**measured_geometry(frame, mask, cloud=cloud), "measurement_camera": "wrist"}}
+
+    def _camera_views(self, *, annotate=False):
+        captures = [("fixed", self.frame, self.tracker.masks)]
+        if self.wrist_frame is not None:
+            captures.append(("wrist", self.wrist_frame, self.wrist_masks))
+        views, images, labels = [], [], []
+        for name, frame, masks in captures:
+            metadata, pair = view_packet(frame, name, masks=masks if annotate else None)
+            views.append(metadata)
+            images.extend(pair)
+            labels.extend([name + " RGB", name + " metric depth"])
+        return views, images, labels
 
     def model_inputs(self):
+        """One calibrated RGB/depth pair per camera, shared within the current capture."""
         if self.packet is None:
             started = time.monotonic()
-            from jev_robot.waypoint_sensor_multiview import nearby_surface_patches
-
-            captures = [("fixed", self.frame, self.tracker.masks)]
-            if self.wrist_frame is not None:
-                captures.append(("wrist", self.wrist_frame, self.wrist_masks))
-            region_parents = {item.parent_id for item in self.scene.entities
-                              if item.measurement_role in {"target_region", "support_surface"}}
-            neighborhoods = {item.id: self.surfaces[item.id] for item in self.scene.entities
-                if item.id in self.surfaces and item.measurement_role != "interaction_feature"
-                and item.id not in region_parents}
-            views, images, labels = [], [], []
-            local_patches = {}
-            for name, frame, masks in captures:
-                metadata, pair = view_packet(frame, name, masks=masks)
-                views.append(metadata)
-                images.extend(pair)
-                labels.extend([name + " RGB", name + " metric depth"])
-                local_patches[name] = nearby_surface_patches(frame, neighborhoods)
-            unresolved = [(f"goal_{index}", self.scene.goals[index].entity_ids)
-                          for index in self._eligible_goal_indices()]
-            wrist_details = []
-            if self.wrist_frame is not None:
-                for goal_id, ids in unresolved:
-                    relation = self.placement_relations.get(goal_id)
-                    if relation is None:
-                        continue
-                    samples = self.surfaces.get(relation.region, {}).get("surface_samples_world_m", [])
-                    detail = wrist_opening_detail(self.wrist_frame, goal_id, ids, samples)
-                    if detail is not None:
-                        wrist_details.append(detail)
-                    if len(wrist_details) == 2:
-                        break
-            wrist_goal_ids = {item[0]["goal_id"] for item in wrist_details}
-            details, detail_images, detail_labels = target_details(
-                self.frame, self.tracker.masks, [], entity_groups=[group for group in unresolved
-                                                                  if group[0] not in wrist_goal_ids],
-                limit=4 - len(wrist_details))
-            for metadata, pair, names in wrist_details:
-                details.append(metadata)
-                detail_images.extend(pair)
-                detail_labels.extend(names)
-            images.extend(detail_images)
-            labels.extend(detail_labels)
+            views, images, labels = self._camera_views(annotate=True)
             self.packet = {"state": {"views": views, "image_order": labels, "wrist_status": self.wrist_status,
-                "jev_image_order": labels,
-                "jev_image_scope": "all current views",
-                "target_details": details,
                 "post_release_placement_observations": self.placement_observations,
                 "post_release_verification": self._post_release_verification(),
-                "current_local_scene_patches": {
-                    "views": local_patches,
-                    "source": "current_calibrated_non_robot_RGBD",
-                    "scope": "Unassigned measured patches near current visible-surface bounds. "
-                             "A neighborhood key is a spatial query, not patch identity or attachment. "
-                             "Independent views can expose complementary surfaces; patches are not "
-                             "complete support, hidden geometry, contact or free-space certificates."},
-                "historical_local_scene_patches": self.scene_patch_memory.observe(
-                    episode=self.episode, control_steps=self.capture_control_steps,
-                    views=local_patches, captures={name: frame for name, frame, _ in captures},
-                    motions=self.tracker.visual_motion,
-                    parents={entity.id: entity.parent_id for entity in self.scene.entities},
-                    visible_ids=set(self.surfaces) - set(self.tracker.temporary_occlusions)),
-                "surface_measurement_cameras": {name: surface.get("measurement_camera", "fixed")
-                    for name, surface in self.surfaces.items()},
-                "temporarily_occluded_entities": {name: self.tracker.tracking_quality[name]
-                    for name in self.tracker.temporary_occlusions},
-                "robot_self_filter": {"available": self.self_mask is not None,
-                    "source": "isolated_fixed_robot_CAD_and_same_tick_arm_finger_encoders",
-                    "excluded_pixels": None if self.self_mask is None else int(self.self_mask.sum()),
-                    "depth_match_tolerance_m": .002, "task_scene_model_access": False},
-                "observed_goal_events": self.goal_history.copy(),
-                "geometry_scope": "measured visible surfaces, not hidden object centers or full collision meshes",
-                "geometry_contract": SENSOR_GEOMETRY_CONTRACT.copy(),
-                "jev_board": "row-major adjacent RGB/depth pairs; two columns up to six panels, otherwise four; "
-                             "each panel aspect-preserved within the 1568-pixel image limit"},
-                "images": images, "rgb": image_board(images, labels)}
-            if self.wrist_frame is not None and self.capture_robot_state is not None:
-                from jev_robot.waypoint_sensor_multiview import surface_correspondences
-                from jev_robot.waypoint_sensor_views import wrist_gaze_guidance
-
-                co_moving = {}
-                for name, coupling in self.coupling.items():
-                    if coupling.result is not True or name not in self.surfaces:
-                        continue
-                    support = self.wrist_masks.get(name)
-                    if support is None and name in self.tracker.masks:
-                        match = surface_correspondences(self.tracker.cloud, self.frame["rgb"],
-                            self.tracker.masks[name], self.wrist_frame, target_cloud=self.wrist_cloud)
-                        support = None if match is None else match["mask"]
-                    co_moving[name] = (np.zeros(self.wrist_frame["depth_m"].shape, bool)
-                                       if support is None else support)
-                self.packet["state"]["planning_only_wrist_gaze"] = wrist_gaze_guidance(
-                    self.wrist_frame, self.capture_robot_state, self.surfaces, co_moving_supports=co_moving)
+                "temporarily_occluded_entities": sorted(self.tracker.temporary_occlusions),
+                "observed_goal_events": self.goal_history.copy()}, "images": images}
             elapsed = time.monotonic() - started
             self.local_timings["model_inputs_seconds"] += elapsed
             self.perception_seconds += elapsed
         return self.packet
+
+    def visual_inputs(self):
+        """Only independent goal verification needs a labelled board and goal-specific crops."""
+        packet = self.model_inputs()
+        started = time.monotonic()
+        images = list(packet["images"])
+        labels = list(packet["state"]["image_order"])
+        unresolved = [(f"goal_{index}", self.scene.goals[index].entity_ids)
+                      for index in self.request_goal_indices]
+        openings = {}
+        for goal_id, _ in unresolved:
+            if relation := self.placement_relations.get(goal_id):
+                openings.setdefault(relation.region, []).append(goal_id)
+        for label, pair in goal_details(self.frame, self.tracker.masks, self.wrist_frame,
+                                        unresolved, openings, self.surfaces):
+            images.extend(pair)
+            labels.extend([label + " RGB", label + " metric depth"])
+            if len(images) >= 12:
+                break
+        board = image_board(images, labels)
+        elapsed = time.monotonic() - started
+        self.local_timings["model_inputs_seconds"] += elapsed
+        self.perception_seconds += elapsed
+        return {"state": {**packet["state"], "image_order": labels}, "rgb": board}
 
     def _eligible_goal_indices(self):
         return [index for index, goal in enumerate(self.scene.goals)
@@ -1876,7 +1803,7 @@ class RGBDWaypointAdapter:
                 result[goal_id] = "different_view_before_payload_correction"
         return result
 
-    def evidence_questions(self):
+    def evidence_questions(self, *, placement_only=False):
         if self.goal_digest == self.frame_digest:
             return {}
         self.request_digest = self.frame_digest
@@ -1884,6 +1811,8 @@ class RGBDWaypointAdapter:
         self.request_placement_checks = self._post_release_checks()
         self.request_goal_indices = []
         for index in self._eligible_goal_indices():
+            if placement_only and f"goal_{index}" not in self.placement_relations:
+                continue
             check = self.request_placement_checks.get(f"goal_{index}")
             if check is not None and check[1] is not None:
                 release, view, review = check
@@ -1892,11 +1821,17 @@ class RGBDWaypointAdapter:
                 if not review.confirmed_miss and not review.new_view(view):
                     continue
             self.request_goal_indices.append(index)
-        return {name: question for name, question in goal_questions(self.scene.goals,
-                    entities=self.spec.entities, placement_relations=self.placement_relations,
-                    hinged_closures=self.hinged_closures,
-                    placement_handoffs=self.ordered_closure_predecessors, task_instruction=self.spec.instruction).items()
-                if int(name.removeprefix("sensor_goal_")) in self.request_goal_indices}
+        questions = goal_questions(self.scene.goals, indices=self.request_goal_indices,
+            entities=self.spec.entities, placement_relations=self.placement_relations,
+            hinged_closures=self.hinged_closures, placement_handoffs=self.ordered_closure_predecessors)
+        for index in self.request_goal_indices:
+            relation = self.placement_relations.get(f"goal_{index}")
+            if relation and (gap := visible_placement_gap(self.surfaces, relation)) is not None:
+                coupling = self.coupling.get(relation.payload)
+                questions[f"sensor_goal_{index}"]["instructions"]["current_rgbd"] = {
+                    "visible_horizontal_gap_to_container_and_opening_m": round(gap, 4),
+                    "payload_follows_hand": coupling.result if coupling else None}
+        return questions
 
     def apply_evidence(self, answers):
         expected = {f"sensor_goal_{index}" for index in self.request_goal_indices}
@@ -1904,6 +1839,7 @@ class RGBDWaypointAdapter:
             raise ValueError("Visual evidence must answer exactly the currently eligible goals")
         observed, deferred_negatives = {}, {}
         reviews = self.placement_view_reviews.copy()
+        contradicted = {}
         for index in self.request_goal_indices:
             reference = f"goal_{index}.satisfied"
             answer = answers[f"sensor_goal_{index}"]
@@ -1917,6 +1853,14 @@ class RGBDWaypointAdapter:
                 raise ValueError("Invalid visual-goal choice")
             observed[reference] = choice == "satisfied" if choice != "unknown" else None
             goal_id = f"goal_{index}"
+            relation = self.placement_relations.get(goal_id)
+            if (choice == "satisfied" and relation and self.request_digest == self.frame_digest
+                    and (self.capture_robot_state or {}).get("gripper_command") == "closed"
+                    and (coupling := self.coupling.get(relation.payload)) and coupling.result is True):
+                gap = visible_placement_gap(self.surfaces, relation)
+                if gap is not None and gap > 2 * MEASUREMENT_TOLERANCE_M:
+                    observed[reference] = False
+                    contradicted[goal_id] = {"co_moving_payload": relation.payload, "horizontal_gap_m": gap}
             check = self.request_placement_checks.get(goal_id)
             if check is None or choice == "satisfied":
                 continue
@@ -1955,6 +1899,7 @@ class RGBDWaypointAdapter:
                     "judgment": answers[f"sensor_goal_{index}"]}
         # Commit only after every distribution validates. Ordering cannot be
         # manufactured by repeated judgments of the same physical frame.
+        self.pickup_options = None
         self.goal_evidence = evidence
         # Current verdicts feed observation facts, but do not appear in the image
         # packet. Only new goal events (including crop eligibility) and changed
@@ -1967,6 +1912,7 @@ class RGBDWaypointAdapter:
         self.emit("waypoint_sensor_visual_evidence", "Image judgments, not simulator success predicates",
                   {"answers": {name: value for name, value in answers.items() if name.startswith("sensor_goal_")},
                    "new_observed_events": events,
+                   "contradicted_deposits": contradicted,
                    "deferred_post_release_negatives": deferred_negatives,
                    "evidence_kind": "visual_model_judgment_not_official_truth"})
 
@@ -1977,34 +1923,74 @@ class RGBDWaypointAdapter:
                 "local_timings": self.local_timings.copy(),
                 "observation_reads": self.observation_reads + self.encoder_monitor_reads,
                 "monitor_reads": self.monitor_reads + self.encoder_monitor_reads,
+                "tracking_stage_seconds": dict(self.tracker.stage_seconds),
                 "visual_monitor_reads": self.monitor_reads, "encoder_monitor_reads": self.encoder_monitor_reads,
                 "sam_calls": self.tracker.segmentation_calls, "sam_seconds": self.tracker.segmentation_seconds,
-                "sam_refresh_deferrals": self.tracker.refresh_deferrals,
-                "sam_resegmentations": self.tracker.resegmentations,
-                "segmentation_policy": "registration_tracking_loss_or_explicit_snapshot; no periodic SAM"}
+                "sam31_tracking_frames": self.tracker.tracking_frames,
+                "segmentation_policy": "SAM3.1 mask registration and stateful video propagation"}
 
     def set_contact_profile(self, reference):
         if reference is not None:
             raise JevError("This RGB-D harness has no tactile target association or contact permission profiles")
 
     def execute_motion(self, motion):
-        if (self.capture_robot_state is not None
-                and motion.target[2] < self.capture_robot_state["eef_position"][2] - .002):
-            self._record_palm_descent([{"position": motion.target, "position_mask": [True] * 3,
-                "position_basis": np.eye(3), "orientation": motion.orientation, "orientation_constrained": True}],
-                stage="execution")
         return self.motion.execute(motion)
 
     def preview_path(self, poses, *, sample_ik=True, **kwargs):
-        advisory = self._record_palm_descent(poses, stage="preflight")
         preview = getattr(self.motion, "preview_path", None)
-        result = preview(poses, **kwargs) if sample_ik and preview is not None else None
-        if advisory is not None:
-            return {**(result or {}), "palm_descent_advisory": advisory}
-        return result
+        if sample_ik and preview is not None:
+            return preview(poses, **kwargs)
 
     def preview_transit_path(self, poses):
         return self.preview_path(poses, sample_ik=self.preview_transit_ik)
+
+    def pickup_descent_conflict(self, active, measurement=None):
+        """Bind the pre-contact scene to this waypoint for checking selected motor commands."""
+        active.pickup_obstacles = None
+        tool = self.spec.tool.get("geometry", {})
+        if (tool.get("source") != "robolab_panda_gripper_open_target" or not active.poses
+                or not any(t.gripper_target == "close" for t in active.plan.subtasks)):
+            return None
+        gaps = (self.capture_robot_state or {}).get("gripper_positions")
+        if gaps is None:
+            return None
+        segments = list(pickup_segments(active, np.abs(gaps).sum(), tool["full_open_inner_pad_gap_m"]))
+        if not segments:
+            return None
+        targets = {r.payload for r in self.placement_relations.values() if r.goal_id in active.plan.goal_links}
+        target = getattr(active, "pickup_target", None) or pickup_target(active, self.spec, self.surfaces)
+        if not target and len(targets) == 1:
+            target = next(iter(targets))
+        active.pickup_target = target
+        camera = mask = cloud = None
+        if (measurement and self.frame_digest and measurement.get("capture_sha256") == self.frame_digest
+                and "geometry" in measurement and (measurement.get("target") == target or (not targets and not target))):
+            surface = measurement["geometry"]
+            target = measurement.get("target")
+            camera = measurement.get("measurement_camera")
+            mask = self.pickup_surface_masks.get((camera, tuple(surface.get("mask_box_xyxy_pixels", ()))))
+            if mask is None:
+                camera = None
+            else:
+                cloud = self._pickup_cloud(camera, self.frame if camera == "fixed" else self.wrist_frame)
+        else:
+            surface = self.surfaces.get(target)
+        # If two tracked bodies overlap at the pinch, do not arbitrarily
+        # remove one of them or skip the check. Keep both as measured depth.
+        focused = set(getattr(active.plan, "focus_entity_ids", ()))
+        ambiguous = not target and len(focused & self.surfaces.keys()) > 1
+        if not surface and not ambiguous:
+            return None
+        views = self._pickup_views(camera, cloud, mask, target)
+        # Use the support level, not the target's highest pixel. A shorter
+        # object beside a tilted payload can block a finger just as easily.
+        path = np.array([segments[0].start, *(segment.end for segment in segments)])
+        low, high = path.min(axis=0) - .18, path.max(axis=0) + .18
+        low[2] = max(low[2], pickup_depth_floor(surface, self._pickup_supports()))
+        obstacles = dict(pickup_obstacles(views, surface, low, high))
+        if hit := robolab_pickup_conflict(obstacles, segments, suggest_transit=True):
+            return hit
+        active.pickup_obstacles = obstacles
 
     def scene_points(self, bounds_world_m, payload_id):
         """Sample external surfaces inside the requested box from the current fixed camera."""
@@ -2039,115 +2025,6 @@ class RGBDWaypointAdapter:
             return self.preview_path(poses)
         return self.preview_path(poses, observed_arm_points=cloud[~maximum_filter(mask, size=3)])
 
-    def _record_palm_descent(self, poses, *, stage):
-        emit = getattr(self, "emit", None)
-        if emit is None or self.frame is None or self.capture_robot_state is None or self.spec is None:
-            return
-        profile = self.spec.tool.get("geometry", {}).get("profile")
-        carried, separate = self._palm_surface_masks()
-        conflict = first_observed_palm_descent(self.tracker.cloud, self.frame.get("robot_self_mask"),
-            profile, self.capture_robot_state, poses, carried_mask=carried, separate_mask=separate)
-        if conflict is not None:
-            advisory = {**conflict, "stage": stage, "blocking": False}
-            emit("waypoint_palm_descent_diagnostic", "Observed RGB-D surface overlaps the descending palm (advisory)", advisory)
-            return advisory
-
-    def _palm_surface_masks(self):
-        state = self.capture_robot_state
-        if (state.get("gripper_command") != "closed"
-                or finger_contact_values(state.get("finger_contacts")).get("robot.bilateral_contact") is not True):
-            return None, None
-        seconds = state["control_steps"] / CONTROL_HZ
-        carried = {}
-        for name, coupling in self.coupling.items():
-            entity = self.tracker.scene_entities.get(name)
-            if (entity is None or entity.measurement_role not in {"body", "interaction_feature"}
-                    or name not in self.tracker.masks or name in self.tracker.temporary_occlusions):
-                continue
-            # A brief rotation makes translation comparison ambiguous, not negative.
-            confirmed = coupling.last_confirmed_seconds
-            if coupling.result is True or (coupling.result is None and confirmed is not None
-                    and seconds - confirmed <= coupling.window_seconds):
-                carried[name] = self.tracker.masks[name]
-        if not carried:
-            return None, None
-        separate = [mask for name, mask in self.tracker.masks.items()
-                    if name not in carried and name not in self.tracker.temporary_occlusions
-                    and self.tracker.scene_entities[name].parent_id not in carried]
-        separate_mask = np.logical_or.reduce(separate) if separate else None
-        return np.logical_or.reduce(tuple(carried.values())), separate_mask
-
-    def visibility_diagnostics(self, references, state):
-        """Optional view prediction; never used to admit or reject motion."""
-        diagnostics = []
-        static = {name: mask for name, mask in self.tracker.masks.items()
-                  if name not in self.tracker.temporary_occlusions
-                  and not self.coupling.get(name, VisualMotionCoupling()).result}
-        for index, joints in enumerate(references):
-            self.check_stop()
-            prediction = self.motion.self_filter.predicted_depth(
-                self.frame["calibration"], joints, state["gripper_positions"])
-            occluded = np.isfinite(prediction) & (prediction < self.frame["depth_m"] - .002)
-            for name, mask in static.items():
-                entity = self.tracker.scene_entities.get(name)
-                parent_mask = (None if entity is None else
-                               self.tracker.masks.get(entity.parent_id))
-                if (int(mask.sum()) < 30 and entity is not None
-                        and entity.measurement_role == "interaction_feature"
-                        and parent_mask is not None
-                        and int(parent_mask.sum()) >= 30
-                        and self.coupling.get(entity.parent_id, VisualMotionCoupling()).result):
-                    # A co-moving parent remains the measured identity anchor while
-                    # the hand can transiently hide its interaction feature. The
-                    # feature tracker will reacquire it from current RGB-D; do not
-                    # turn an already empty feature mask into a permanent path gate.
-                    continue
-                remaining = int((mask & ~occluded).sum())
-                if remaining < 30:
-                    wrist = self._predicted_wrist_visibility(name, mask, joints, state)
-                    if wrist.get("predicted_visible_pixels", 0) >= 30:
-                        continue
-                    diagnose = getattr(self.motion.self_filter, "occlusion_parts", None)
-                    parts = {} if diagnose is None else {"occluding_robot_parts":
-                        diagnose(self.frame, joints, state["gripper_positions"], mask)}
-                    diagnostics.append({"kind": "predicted_robot_self_occlusion", "entity_id": name,
-                            "current_visible_pixels": int(mask.sum()), "predicted_visible_pixels": remaining,
-                            "minimum_required_pixels": 30, "trajectory_control_tick": index + 1,
-                            "candidate_joint_positions_rad": np.asarray(joints).tolist(),
-                            "wrist_visibility": wrist,
-                            **parts,
-                            "source": "current_RGBD_surface_and_fixed_robot_CAD_encoder_trajectory",
-                            "physics_advanced": False,
-                            "scope": "optional visibility diagnostic; does not restrict motion"})
-        return diagnostics
-
-    def _predicted_wrist_visibility(self, name, mask, joints, state):
-        from jev_robot.waypoint_sensor_multiview import predicted_visible_pixels, wrist_calibration_at_pose
-
-        wrist = getattr(self, "wrist_frame", None)
-        forward = getattr(getattr(getattr(self.motion, "driver", None), "ik", None), "forward", None)
-        if wrist is None or forward is None:
-            return {"status": "unavailable", "predicted_visible_pixels": 0}
-        if self.capture_control_steps != state["control_steps"]:
-            raise JevError("Wrist visibility admission requires the current encoder/control tick")
-        if self.wrist_cloud is None:
-            self.wrist_cloud = unproject_depth(wrist["depth_m"], validate_capture(wrist))
-        if mask.sum() >= 30:
-            points = self.tracker.cloud[mask]
-        else:
-            wrist_mask = self.wrist_masks.get(name)
-            if wrist_mask is None:
-                return {"status": "no_current_measured_surface", "predicted_visible_pixels": 0}
-            points = self.wrist_cloud[wrist_mask]
-        calibration = wrist_calibration_at_pose(wrist, state, *forward(joints))
-        robot_depth = self.motion.self_filter.predicted_depth(
-            calibration.to_dict(), joints, state["gripper_positions"])
-        scene = np.concatenate((self.tracker.cloud.reshape(-1, 3), self.wrist_cloud.reshape(-1, 3)))
-        pixels = predicted_visible_pixels(points, scene, calibration, robot_depth)
-        return {"status": "predicted_from_current_measured_surfaces", "predicted_visible_pixels": pixels,
-            "source": "current_RGBD_and_encoder_FK_hand_eye_calibration_and_robot_CAD",
-            "requires_live_RGBD_correspondences_during_execution": True, "task_scene_truth_access": False}
-
     def hold(self, reason):
         # The simulation has no background stepper; do not release, retreat or
         # initialize a pose. A hardware adapter must implement its own safe hold.
@@ -2156,16 +2033,20 @@ class RGBDWaypointAdapter:
     def read_camera(self):
         return self.camera_reader()
 
-    def waypoint_visual_capture(self):
+    def waypoint_visual_capture(self, camera="fixed"):
         """Return the latest same-capture RGB and tracked masks for display only."""
-        if self.frame is None or not self.tracker.masks:
+        frame = self.wrist_frame if camera == "wrist" else self.frame
+        if frame is None:
             return None
+        masks = self.wrist_masks if camera == "wrist" else self.tracker.masks
         return {
-            "frame": {**self.frame, "rgb": np.array(self.frame["rgb"], copy=True)},
-            "masks": {name: np.array(mask, copy=True) for name, mask in self.tracker.masks.items()},
+            "camera": camera, "frame": {**frame, "rgb": np.array(frame["rgb"], copy=True)},
+            "masks": {name: np.array(mask, copy=True) for name, mask in masks.items()}
+                     if self.tracker.tracking_error is None else {},
         }
 
     def close(self):
+        self.tracker.close()
         if self.grounder is not None:
             self.grounder.close()
         if callable(getattr(self.motion, "close_self_filter", None)):

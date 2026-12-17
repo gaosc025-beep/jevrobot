@@ -4,6 +4,7 @@ Loaded only inside the Isaac Lab subprocess, after AppLauncher.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
 
@@ -13,10 +14,11 @@ from cap_policy.robotics.observation import WRIST_SENSOR
 from cap_policy.robotics.perception import CameraCalibration
 from cap_policy.runtime.runtime_support import CONTROL_HZ
 from skillfactory.environment import FrankaKinematics, WristCalibration, look_at, transform
-from skillfactory.robolab.catalog import REVISION, source_root, task_entry
+from skillfactory.robolab.catalog import REVISION, benchmark_metadata, source_root, task_entry
 from skillfactory.robolab.control import franka_ik_action_type, ik_action
 
 GRASP_OFFSET_M = .1034
+DISPLAY_CAMERA_SIZE = 1024
 CONTROLLER = {'type': 'RoboLab Franka differential IK', 'control_hz': CONTROL_HZ,
               'physics_hz': 120, 'grasp_offset_m': GRASP_OFFSET_M}
 
@@ -43,6 +45,7 @@ class RoboLabSensors:
                 'gripper_velocities': cpu(robot.data.joint_vel[0, self.world.finger_ids])}
 
     def read_rgbd(self, calibration):
+        self.world.ensure_camera_frame()
         name = 'wrist' if calibration.name == WRIST_SENSOR else calibration.name
         camera = self.world.cameras[name]
         rgb = cpu(camera.data.output['rgb'][0])[..., :3]
@@ -57,12 +60,18 @@ class RoboLabSensors:
         return np.ascontiguousarray(rgb, dtype=np.uint8), depth
 
     def read_wrist_rgb(self):
+        self.world.ensure_camera_frame()
         return np.ascontiguousarray(cpu(self.world.cameras['wrist'].data.output['rgb'][0])[..., :3],
                                    dtype=np.uint8)
 
+    def read_display_rgb(self, calibration):
+        camera = (self.world.display_camera if calibration.name == 'agentview'
+                  else self.world.cameras[calibration.name])
+        return np.ascontiguousarray(cpu(camera.data.output['rgb'][0])[..., :3], dtype=np.uint8)
+
 
 class RoboLabWorld:
-    def __init__(self, specification, seed, output_dir):
+    def __init__(self, specification, seed, output_dir, *, record_scene=True):
         import isaaclab.sim as sim_utils
         import torch
         from isaaclab.sensors import CameraCfg, TiledCameraCfg
@@ -70,10 +79,10 @@ class RoboLabWorld:
         from skillfactory.runtime_profile import runtime_versions
         # The workbench runs one world. Sim 6 changed the tiled image buffer;
         # regular cameras preserve the same RGB-D contract without reshaping it.
-        CameraConfig = (CameraCfg if runtime_versions()['isaacsim'] == '6.0.0.1'
-                        else TiledCameraCfg)
+        self._sim6 = runtime_versions()['isaacsim'] == '6.0.0.1'
+        CameraConfig = CameraCfg if self._sim6 else TiledCameraCfg
         camera_options = {}
-        if runtime_versions()['isaacsim'] == '6.0.0.1':
+        if self._sim6:
             from skillfactory.robolab.camera import ready_camera_type
 
             camera_options['class_type'] = ready_camera_type()
@@ -114,6 +123,7 @@ class RoboLabWorld:
         constants.RECORD_IMAGE_DATA = False
         constants.set_output_dir(str(output_dir))
         self.control_ticks = 0
+        self.initialization_ticks = 0
         self.finalization_ticks = 0
         self.terminal = None
 
@@ -167,25 +177,40 @@ class RoboLabWorld:
             seed=seed, num_envs=1, object_state_obs=False)
         # Resolve the upstream config before sensors initialize. Sim 6 contact
         # filters need literal paths to avoid matching nested same-named meshes.
-        sim6 = runtime_versions()['isaacsim'] == '6.0.0.1'
         config = parse_env_cfg(self.env_name, seed=seed, num_envs=1,
-            use_fabric=not sim6, device='cpu' if sim6 else 'cuda:0',
+            use_fabric=not self._sim6, device='cpu' if self._sim6 else 'cuda:0',
             env_spacing=None, eye=None, lookat=None)
+        # Isaac Lab skips None terms when building the termination manager.
+        # Keep the upstream episode length as metadata and preserve all task predicates.
+        config.terminations.time_out = None
+        if not record_scene:
+            from isaaclab.managers import DatasetExportMode
+
+            # Keep the official subtask state machine for scoring and checkpoint restores.
+            recorders = config.recorders
+            recorders.dataset_export_mode = DatasetExportMode.EXPORT_NONE
+            for key in ('initial_state', 'states', 'actions', 'robot_root_pose', 'bbox', *config.ee_recorder_bodies):
+                setattr(recorders, f'record_{key}', None)
         if self.official_variation and self.official_variation['kind'] == 'initial_pose':
             from skillfactory.robolab.variations import configure_initial_pose
 
             configure_initial_pose(config, self.official_variation)
-        if sim6:
+        if self._sim6:
             from skillfactory.robolab.contact import resolve_single_world_contacts
 
             resolve_single_world_contacts(config.scene)
+        # Add a display-only render product on the same prim, including pose variations.
+        config.scene.agentview_display = config.scene.agentview.replace(
+            spawn=None, height=DISPLAY_CAMERA_SIZE, width=DISPLAY_CAMERA_SIZE, data_types=['rgb'])
+        config.sim.render.antialiasing_mode = 'DLAA'
         self.env, self.cfg = create_env(config, seed=seed, num_envs=1,
             instruction_type=specification.get('instruction_type', 'default'),
-            policy='code_as_policy', rendering_mode='performance')
+            policy='code_as_policy', rendering_mode='quality')
         self.robot = self.env.scene['robot']
         self.arm_ids, _ = self.robot.find_joints(['panda_joint[1-7]'], preserve_order=True)
         self.finger_ids, _ = self.robot.find_joints(['panda_finger_joint.*'], preserve_order=True)
         self.cameras = {name: self.env.scene[name] for name in ('agentview', 'wrist')}
+        self.display_camera = self.env.scene['agentview_display']
         solver = LulaKinematicsSolver(**load_supported_lula_kinematics_solver_config('Franka'))
         # Fixed robot installation calibration, not an object-state observation.
         self.base = transform(self.cfg.scene.robot.init_state.pos, self.cfg.scene.robot.init_state.rot)
@@ -198,10 +223,14 @@ class RoboLabWorld:
         self.torch = torch
         self.reset()
 
-    def refresh_cameras(self, *, reset_scene=False):
-        from skillfactory.runtime_profile import runtime_versions
+    def ensure_camera_frame(self):
+        # Normal steps already render once. On Sim 6 one more pass can still show the
+        # previous pose. Both cameras share the same two additional RTX passes.
+        if self.camera_tick != self.control_ticks:
+            self.refresh_cameras(passes=2 if self._sim6 else 6)
 
-        if runtime_versions()['isaacsim'] == '6.0.0.1':
+    def refresh_cameras(self, *, reset_scene=False, passes=6):
+        if self._sim6:
             # Publish tensor resets/rollback to the USD renderer without a
             # physics step, preserving benchmark time and the official state.
             import omni.physx
@@ -212,10 +241,11 @@ class RoboLabWorld:
                 self._publish_reset_rigid_poses()
         # RTX has queued render results. Two frames can still expose the scene
         # from before reset, even though the encoder and physics state are new.
-        for _ in range(6):
+        for _ in range(passes):
             self.env.sim.render()
-        for camera in self.cameras.values():
+        for camera in (*self.cameras.values(), self.display_camera):
             camera.update(0., force_recompute=True)
+        self.camera_tick = self.control_ticks
 
     def _publish_reset_rigid_poses(self):
         """Publish sleeping bodies omitted by PhysX's active-transform update."""
@@ -242,6 +272,8 @@ class RoboLabWorld:
         self.env.reset_eval_state()
         self.env.reset(seed=self.seed)
         self.control_ticks = 0
+        self.initialization_ticks = 0
+        self.initializing_scene = False
         self.finalization_ticks = 0
         self.terminal = None
         if self.official_variation and self.official_variation['kind'] == 'camera':
@@ -317,22 +349,29 @@ class RoboLabWorld:
         return CameraCalibration(sensor_name, 512, 512, cpu(camera.data.intrinsic_matrices[0]),
                                  pose, .01, 10.)
 
+    @property
+    def elapsed_episode_ticks(self):
+        return self.control_ticks - self.initialization_ticks - self.finalization_ticks
+
     def step(self, action, *, finalizing=False):
         action = np.asarray(action, dtype=float)
         if action.shape != (7,) or not np.isfinite(action).all() or np.abs(action).max() > 1.000001:
             raise ValueError('RoboLab action must contain seven finite normalized values')
         if self.terminal is not None and not finalizing:
-            return  # Official termination freezes the final scene, including timeouts.
+            return  # Task termination freezes the final scene.
         position, orientation = self.kinematics.forward(cpu(self.robot.data.joint_pos[0, self.arm_ids]))
         command = ik_action(action, position, orientation, self.base, grasp_offset_m=GRASP_OFFSET_M)
         with self.torch.inference_mode():
             command = self.torch.as_tensor(command, device=self.env.device,
                                           dtype=self.torch.float32).unsqueeze(0)
-            if finalizing:
+            if self.initializing_scene or finalizing:
                 self._step_finalization(command)
             else:
                 self.env.step(command)
         self.control_ticks += 1
+        if self.initializing_scene:
+            self.initialization_ticks += 1
+            return
         if finalizing:
             self.finalization_ticks += 1
             return
@@ -341,11 +380,10 @@ class RoboLabWorld:
             self.terminal = bool(outcome['success'])
 
     def _step_finalization(self, command):
-        """Advance real physics after scoring without resetting the completed scene.
+        """Advance real physics during setup or after official scoring.
 
-        RoboLab's episode step masks commands after termination. Cleanup uses
-        the same action manager and physics loop, preserving official results,
-        predicate history and episode counters while cameras continue updating.
+        Use the same action manager and physics loop without evaluating task
+        predicates, changing official episode counters, or resetting the scene.
         """
         env = self.env
         env.action_manager.process_action(command)
@@ -369,17 +407,18 @@ class RoboLabEnvironment:
     waypoint_camera_min_dimension = 512
     settle_steps = 0  # Task time starts at official reset; no hidden warmup actions.
 
-    def __init__(self, specification, *, output_dir):
+    def __init__(self, specification, *, output_dir, record_scene=True):
         if specification.get('adapter') != 'robolab':
             raise ValueError('Expected RoboLab environment specification')
-        task_entry(specification['task_class'])
+        self.entry = task_entry(specification['task_class'])
         self.specification = dict(specification)
         self.output_dir = Path(output_dir)
+        self.record_scene = record_scene
         self.world = None
 
     def make_env(self, seed, max_steps, backend):
-        self.world = RoboLabWorld(self.specification, seed, self.output_dir)
-        return self.world, {'controller_configs': CONTROLLER, 'benchmark': self.world.entry,
+        self.world = RoboLabWorld(self.specification, seed, self.output_dir, record_scene=self.record_scene)
+        return self.world, {'controller_configs': CONTROLLER, 'benchmark': benchmark_metadata(self.entry),
                             'num_envs': 1, 'seed': seed, 'revision': REVISION}
 
     def reset(self, env):
@@ -398,13 +437,41 @@ class RoboLabEnvironment:
     def step_action(self, env, action):
         env.step(action)
 
+    @contextmanager
+    def scene_preparation(self, env):
+        objects = env.env.scene.rigid_objects
+        reset_positions = {name: cpu(obj.data.root_state_w[0, :3]) for name, obj in objects.items()}
+
+        def rigid_stability():
+            max_linear_speed = max_angular_speed = 0.
+            for name, obj in objects.items():
+                state = cpu(obj.data.root_state_w[0])
+                distance = np.linalg.norm(state[:3] - reset_positions[name])
+                if not np.isfinite(state).all() or not np.isfinite(distance):
+                    raise RuntimeError(f'Non-finite rigid body state during scene initialization: {name}')
+                if distance > 2.:
+                    raise RuntimeError(f'Rigid body left its reset area during scene initialization: '
+                                       f'{name} moved {distance:.2f} m')
+                max_linear_speed = max(max_linear_speed, float(np.linalg.norm(state[7:10])))
+                max_angular_speed = max(max_angular_speed, float(np.linalg.norm(state[10:13])))
+            return {'stable': max_linear_speed <= .02 and max_angular_speed <= .2,
+                    'max_linear_speed_m_s': max_linear_speed, 'max_angular_speed_rad_s': max_angular_speed}
+
+        env.initializing_scene = True
+        try:
+            yield rigid_stability
+        finally:
+            env.initializing_scene = False
+
     def step_finalization(self, env, action):
         env.step(action, finalizing=True)
 
     def render_frame(self, env):
-        return np.ascontiguousarray(cpu(env.cameras['agentview'].data.output['rgb'][0])[..., :3][::-1])
+        return np.ascontiguousarray(cpu(env.display_camera.data.output['rgb'][0])[::-1, :, :3])
 
     def evaluate(self, env):
+        if getattr(env, 'initializing_scene', False):
+            raise RuntimeError('RoboLab evaluation is disabled during scene initialization')
         # Read the named official success term, not terminated (= any failure
         # or success term). Never infer success from a timeout or policy return.
         manager = env.env.termination_manager
@@ -415,8 +482,9 @@ class RoboLabEnvironment:
                 'policy_access': False, 'state_assisted': True, 'revision': REVISION,
                 'success_terms': outcomes,
                 'task_class': env.entry['task_class'], 'timed_out': bool(manager.time_outs[0].item()),
-                'elapsed_sim_seconds': (env.control_ticks - getattr(env, 'finalization_ticks', 0)) / CONTROL_HZ,
+                'elapsed_sim_seconds': env.elapsed_episode_ticks / CONTROL_HZ,
                 'episode_length_s': env.entry['episode_length_s'],
+                'episode_time_limit_enabled': env.cfg.terminations.time_out is not None,
                 'terminated': env.terminal is not None, 'robot': 'Franka Panda high PD'}
 
     def camera_capabilities(self, env):
@@ -425,13 +493,13 @@ class RoboLabEnvironment:
 
     def environment_metadata(self, env):
         return {'render_backend': 'Isaac RTX / Isaac Lab',
-                'benchmark': {'suite': 'RoboLab-120', 'revision': REVISION,
-                              'task_class': self.specification['task_class']},
+                'benchmark': benchmark_metadata(self.entry),
                 'primitive_source': 'RoboLabRobotPrimitives → upstream Franka absolute differential IK (panda_hand)',
                 'policy_observation_mode': 'sensor_only_rgbd_and_encoders',
                 'robot': 'upstream franka_high_pd.FrankaCfg, Panda gripper',
                 'control_hz': CONTROL_HZ, 'physics_hz': 120,
-                'cameras': ['512x512 agentview RGB-D', '512x512 wrist RGB-D'],
+                'cameras': ['512x512 agentview RGB-D', '512x512 wrist RGB-D',
+                            f'{DISPLAY_CAMERA_SIZE}x{DISPLAY_CAMERA_SIZE} agentview display RGB'],
                 'checkpoint_semantics': 'scene, manager/predicate state, RNG; '
                     'PhysX solver contact warm-start is not serialized'}
 

@@ -38,12 +38,14 @@ def decode_image(value, *, mask=False):
     with Image.open(io.BytesIO(raw)) as image:
         if image.format not in {'PNG', 'JPEG'} or not 0 < image.width * image.height <= MAX_PIXELS:
             raise ValueError('Expected a PNG or JPEG image of at most 2048 x 2048 pixels')
-        if mask and (image.format != 'PNG' or image.mode != 'L'):
-            raise ValueError('Expected a grayscale mask PNG')
+        if mask and (image.format != 'PNG' or image.mode not in {'1', 'L'}):
+            raise ValueError('Expected a binary or grayscale mask PNG')
         result = np.array(image if mask else image.convert('RGB'))
-    if mask and not np.isin(result, [0, 255]).all():
-        raise ValueError('Mask PNG must contain only 0 and 255')
-    return result.astype(bool) if mask else result, raw
+    if mask and result.dtype != bool:
+        if np.any((result != 0) & (result != 255)):
+            raise ValueError('Mask PNG must contain only 0 and 255')
+        result = result.astype(bool)
+    return result, raw
 
 
 def decode_png(value, *, mask=False):

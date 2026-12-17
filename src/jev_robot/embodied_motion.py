@@ -297,6 +297,8 @@ class MujocoDriver:
 
 
 class RoboLabDriver:
+    open_finger_position_m = .04
+
     def __init__(self, robot, env):
         self.robot, self.env = robot, env
         self.post_success_motion = False
@@ -320,7 +322,8 @@ class RoboLabDriver:
             joints = next(samples)
             dtype = world.robot.data.joint_pos.dtype
             values = world.torch.as_tensor(joints[None, :], dtype=dtype, device=world.env.device)
-            fingers = world.torch.full((1, len(world.finger_ids)), 0. if command > 0 else .04,
+            fingers = world.torch.full((1, len(world.finger_ids)),
+                                       0. if command > 0 else self.open_finger_position_m,
                                        dtype=dtype, device=world.env.device)
             if finger_positions is not None:
                 fingers = world.torch.as_tensor(np.asarray(finger_positions)[None, :], dtype=dtype, device=world.env.device)
@@ -452,25 +455,27 @@ class JointMotion:
             joints, error = (driver.ik.solve_ik(target) if np.allclose(desired_orientation, DOWN, atol=1e-8)
                              else driver.ik.solve_ik(target, desired_orientation))
             diagnostics = getattr(driver.ik, "last_result", None)
+            if not np.isfinite(joints).all() or not np.isfinite(error) or error > IK_POSITION_TOLERANCE_M:
+                raise MotionRejected(f"IK solve failed position tolerance ({error:.4f} m)", details=diagnostics)
+            if diagnostics is not None and not diagnostics["accepted"]:
+                raise MotionRejected("IK solve failed orientation tolerance "
+                                     f"({diagnostics['orientation_error_rad']:.4f} rad)", details=diagnostics)
         else:
             # The continuous sensor reference may reach the endpoint on a different branch
             # than a single solve from the starting pose. Validate the branch we will stream.
-            joints = np.asarray(measured_reference[-1], dtype=float)
+            measured_reference = np.asarray(measured_reference, dtype=float)
             diagnostics = getattr(driver.ik, "last_result", None)
             limits = np.asarray(driver.ik.ranges)
-            if (joints.shape != (len(limits),) or not np.isfinite(joints).all()
-                    or np.any(joints < limits[:, 0]) or np.any(joints > limits[:, 1])):
-                raise MotionRejected("Invalid calibrated Cartesian reference endpoint", details=diagnostics)
+            if (measured_reference.ndim != 2 or measured_reference.shape[1] != len(limits)
+                    or not len(measured_reference) or not np.isfinite(measured_reference).all()
+                    or np.any(measured_reference < limits[:, 0]) or np.any(measured_reference > limits[:, 1])):
+                raise MotionRejected("Invalid calibrated Cartesian joint reference", details=diagnostics)
+            joints = measured_reference[-1]
             position, orientation = driver.ik.forward(joints)
             error = float(np.linalg.norm(position - target))
             angle = Rotation.from_matrix(desired_orientation @ orientation.T).magnitude()
-            if not np.isfinite(angle) or angle > IK_ORIENTATION_TOLERANCE_RAD:
-                raise MotionRejected("Cartesian reference endpoint orientation tolerance not met", details=diagnostics)
-        if not np.isfinite(joints).all() or not np.isfinite(error) or error > IK_POSITION_TOLERANCE_M:
-            raise MotionRejected(f"IK solve failed position tolerance ({error:.4f} m)", details=diagnostics)
-        if diagnostics is not None and not diagnostics["accepted"]:
-            raise MotionRejected("IK solve failed orientation tolerance "
-                                 f"({diagnostics['orientation_error_rad']:.4f} rad)", details=diagnostics)
+            if not np.isfinite([error, angle]).all():
+                raise MotionRejected("Invalid calibrated Cartesian endpoint pose", details=diagnostics)
         if measured_reference is None and getattr(option, "require_orientation_check", False):
             fk_position, fk_orientation = driver.ik.forward(joints)
             angle = Rotation.from_matrix(desired_orientation @ fk_orientation.T).magnitude()

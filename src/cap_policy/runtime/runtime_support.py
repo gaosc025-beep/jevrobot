@@ -27,11 +27,21 @@ def _jsonable(value: Any) -> Any:
     return str(value)
 
 
-def _write_json(path: Path, value: Any) -> None:
+def _write_text_atomic(path: Path, data: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(_jsonable(value), ensure_ascii=False, indent=2))
+    temporary.write_text(data, encoding="utf-8")
     temporary.replace(path)
+
+
+def _write_json(path: Path, value: Any, *, compact: bool = False) -> None:
+    # Checkpoints contain mostly native JSON. Convert numpy leaves on demand instead
+    # of rebuilding the entire growing history in Python before each atomic write.
+    if compact:
+        data = json.dumps(value, default=_jsonable, ensure_ascii=False, separators=(",", ":"))
+    else:
+        data = json.dumps(_jsonable(value), ensure_ascii=False, indent=2)
+    _write_text_atomic(path, data)
 
 
 def _finish_timing(record: dict, timestamp: str) -> None:

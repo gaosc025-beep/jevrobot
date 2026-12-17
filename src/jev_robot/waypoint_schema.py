@@ -14,6 +14,8 @@ DEFAULT_WALL_SECONDS = 1500
 DEFAULT_PHYSICS_SECONDS = 360
 WORKER_GRACE_SECONDS = 120
 AXES = ("x", "y", "z", "rx", "ry", "rz")
+ARM_SELECTION = "per_waypoint_arm_selection"
+ARM_SIDES = ("left", "right")
 RESERVED = {"finish", "reobserve", "replan"}
 QUATERNION_NORM_TOLERANCE = .05
 MAX_PATH_POSES = 8
@@ -53,13 +55,13 @@ class FactEquals(StrictModel):
 
     @model_validator(mode="after")
     def gripper_feedback_value(self):
-        if self.fact_ref == "robot.gripper_command":
+        if self.fact_ref in {"robot.gripper_command", "robot.left.gripper_command", "robot.right.gripper_command"}:
             # Accept the exact action alias at the protocol boundary. Evaluation
             # still compares canonical feedback strictly; other facts are untouched.
             if self.value == "close":
                 self.value = "closed"
             if self.value not in ("open", "closed", "hold_position"):
-                raise ValueError("robot.gripper_command requires open, closed or hold_position")
+                raise ValueError(f"{self.fact_ref} requires open, closed or hold_position")
         return self
 
 
@@ -237,6 +239,10 @@ class ExpectedEffect(StrictModel):
 
 
 class Waypoint(StrictModel):
+    arm: Literal["left", "right"] | None = None
+    wrist_pickup_target: str | None = Field(default=None, min_length=1, max_length=80,
+        description="Only on a pre-pickup wrist viewing move: target entity ID, or short visual noun phrase "
+                    "if unregistered. On arrival this requests wrist SAM + depth. Otherwise null.")
     command: str = Field(min_length=1, max_length=2000)
     goal_links: list[str] = Field(min_length=1, max_length=32)
     focus_entity_ids: list[str] = Field(min_length=1, max_length=32)
@@ -264,6 +270,9 @@ class Waypoint(StrictModel):
     @model_validator(mode="after")
     def dependencies(self):
         tasks = {task.id: task for task in self.subtasks}
+        if self.wrist_pickup_target and (self.motion.kind == "none" or
+                any(task.gripper_target == "close" for task in self.subtasks)):
+            raise ValueError("A wrist pickup viewing waypoint moves without closing; plan the pinch after measurement")
         if len(tasks) != len(self.subtasks):
             raise ValueError("Duplicate subtask IDs")
         visiting, visited = set(), set()
@@ -305,12 +314,20 @@ class ObservationRequest(StrictModel):
     entity_ids: list[str] = Field(min_length=1, max_length=32)
 
 
+class SurfaceRequest(StrictModel):
+    query_id: Literal["segment_surface"]
+    camera: Literal["fixed", "wrist"]
+    description: str = Field(min_length=1, max_length=200)
+    box_xyxy_pixels: list[Annotated[int, Field(ge=0)]] = Field(min_length=4, max_length=4,
+        description="Tight box in original full RGB pixels of the selected camera, not a detail crop.")
+
+
 class PlannerAnswer(StrictModel):
     status: Literal["waypoint", "need_observation", "task_complete", "blocked"]
     summary: str = Field(min_length=1, max_length=1500)
     evidence_refs: list[str] = Field(max_length=64)
     waypoint: Waypoint | None
-    observation_request: ObservationRequest | None
+    observation_request: ObservationRequest | SurfaceRequest | None
     blocking_reason: str | None
 
     @model_validator(mode="after")
@@ -325,13 +342,27 @@ class PlannerAnswer(StrictModel):
         return self
 
 
-def output_schema(*, evidence_refs=None, capabilities=None, concise=False, native_model_safety=False):
+def output_schema(*, evidence_refs=None, capabilities=None, events=None, concise=False, native_model_safety=False,
+                  surface_cameras=(), wrist_pickup=False):
     """All properties are required on the wire, including explicitly nullable ones."""
     schema = copy.deepcopy(PlannerAnswer.model_json_schema())
+    definitions = schema["$defs"]
+    if events:
+        definitions["EventObserved"]["properties"]["event_ref"]["enum"] = sorted(events)
+    elif events is not None:
+        del definitions["EventObserved"]
+        definitions["Temporal"]["properties"]["mode"]["enum"].remove("event_since_activation")
+    if surface_cameras:
+        schema["$defs"]["SurfaceRequest"]["properties"]["camera"]["enum"] = list(surface_cameras)
+    else:
+        del schema["$defs"]["SurfaceRequest"]
+        schema["properties"]["observation_request"]["anyOf"].remove({"$ref": "#/$defs/SurfaceRequest"})
 
     def walk(value):
         if isinstance(value, dict):
             value.pop("default", None)
+            if "anyOf" in value and "EventObserved" not in definitions:
+                value["anyOf"] = [item for item in value["anyOf"] if item.get("$ref") != "#/$defs/EventObserved"]
             if "properties" in value:
                 value["required"] = list(value["properties"])
             for item in value.values():
@@ -341,6 +372,18 @@ def output_schema(*, evidence_refs=None, capabilities=None, concise=False, nativ
                 walk(item)
 
     walk(schema)
+    waypoint = schema["$defs"]["Waypoint"]
+    if not wrist_pickup:
+        waypoint["properties"].pop("wrist_pickup_target")
+        waypoint["required"].remove("wrist_pickup_target")
+    if capabilities is not None and ARM_SELECTION in capabilities:
+        waypoint["properties"]["arm"] = {"type": "string", "enum": list(ARM_SIDES),
+            "description": "Arm executing every subtask of this waypoint. The other arm keeps its pose and jaw command."}
+    else:
+        waypoint["properties"].pop("arm")
+        waypoint["required"].remove("arm")
+    for kind in ("PoseMotion", "PathMotion"):
+        schema["$defs"][kind]["properties"]["anchor_policy"] = {"type": "string", "const": "freeze_at_activation"}
     if native_model_safety:
         schema["$defs"]["PathMotion"]["properties"]["max_deviation_m"] = {
             "type": "null", "description": "No project-defined path safety corridor; must be null."}

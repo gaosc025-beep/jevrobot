@@ -1,4 +1,4 @@
-"""One GPT objective, bounded two-layer Jev execution, verified local finish."""
+"""One VLM objective, bounded two-layer Jev execution, verified local finish."""
 from __future__ import annotations
 
 import json
@@ -12,10 +12,14 @@ from scipy.spatial.transform import Rotation
 
 from cap_policy.runtime.display_timing import collect_display_spans, display_work
 from cap_policy.runtime.runtime_support import CONTROL_HZ, _jsonable, _StopRequested, _write_json
+from jev_robot.waypoint_jev_context import channel_state, judgment_state
 from jev_robot.client import JevClient, JevError
 from jev_robot.embodied_motion import MOTION_VERSION, MotionRejected, motion_contract
+from jev_robot.waypoint_autorepair import diagnose_repairs, repair_guidance
+from jev_robot.waypoint_joint_reach import check_mug_reach
+from jev_robot.waypoint_mug_transfer import MugTransfer
 from jev_robot.waypoint_conditions import all_true, evaluate, fact, validate_condition
-from jev_robot.waypoint_context import observation_context, outcome_context, planning_guidance, without_model_budgets
+from jev_robot.waypoint_context import observation_context, outcome_context, planning_guidance, requested_pickup_name
 from jev_robot.waypoint_control import (
     LOCAL_ORIENTATION_PROGRESS_RAD,
     LOCAL_POSITION_PROGRESS_M,
@@ -33,16 +37,17 @@ from jev_robot.waypoint_control import (
     local_pose_stop_ready,
     observation_request,
     path_deviation,
-    physical_fingerprint,
     scene_stability,
-    staged_cartesian_steps,
     unactuated_reference_error,
     validate_answer,
 )
 from jev_robot.waypoint_planner import PlannerProtocolError, WaypointPlanner
+from jev_robot.waypoint_pickup_routes import (
+    PickupRecovery, measured_rim_choice, pickup_recovery_geometry, sorting_pickup_targets,
+)
 from jev_robot.waypoint_progress import WaypointProgress, request_context
 from jev_robot.waypoint_prompts import PROMPT_VERSION, subtask_question
-from jev_robot.waypoint_reply import parse_proposal
+from jev_robot.waypoint_reply import parse_proposal, unwrap_reply
 from jev_robot.waypoint_schema import (
     CONTROL_MODE,
     DEFAULT_PHYSICS_SECONDS,
@@ -51,14 +56,113 @@ from jev_robot.waypoint_schema import (
     PlannerAnswer,
     condition_nodes,
 )
-from jev_robot.waypoint_sensor_arm import ARM_SURFACE_CONFLICT
-from jev_robot.waypoint_sensor_tool import PALM_DESCENT_CONFLICT
 from jev_robot.waypoint_task import TaskSpec
 from jev_robot.waypoint_task_timing import WaypointTaskTiming
+from jev_robot.waypoint_sensor_tool import (
+    PickupSegment, pickup_segments, pickup_target, pinch_inside_measurement, robolab_pickup_conflict,
+)
 from jev_robot.waypoint_sensors import SENSOR_PROFILE, TRUTH_PROFILE
-from jev_robot.waypoint_visuals import capture_legacy_observation
+from jev_robot.waypoint_visuals import capture_legacy_observation, pickup_display_camera
 
 CONTACT_NO_PROGRESS_TIMEOUTS = 2
+
+
+def pending_wrist_pickup(waypoints, observation, placement_relations):
+    if not waypoints or waypoints[-1]["status"] != "completed":
+        return None
+    target = waypoints[-1]["plan"].get("wrist_pickup_target")
+    if not target or fact(observation, target + ".motion_coupled") is True:
+        return None
+    if any(relation.payload == target and fact(observation, relation.completion_ref) is True
+           for relation in placement_relations):
+        return None
+    return target
+
+
+def wrist_measurement_for_target(target, request, measurement, spec, capture):
+    """Associate an explicit wrist box with the pending view, never a different registered ID."""
+    if (not target or request.camera != "wrist" or measurement.get("status") != "measured"
+            or measurement.get("measurement_camera") != "wrist" or not capture
+            or measurement.get("capture_sha256") != capture):
+        return None
+    if request.description == target:
+        return measurement
+    if target in spec.entities or request.description in spec.entities:
+        return None
+    return {**measurement, "measured_description": request.description}
+
+
+def check_wrist_pickup_surface(active, surface, spec, capture, *, can_measure=True):
+    plan = active.plan
+    if not surface or not any(task.gripper_target == "close" for task in plan.subtasks):
+        return
+    target = surface["target"]
+    payload = getattr(active, "pickup_target", None)
+    addressed = [payload] if payload else getattr(plan, "focus_entity_ids", ())
+    if target in spec.entities and target not in addressed:
+        return
+    if (surface.get("status") != "measured" or surface.get("measurement_camera") != "wrist"
+            or not capture or surface.get("capture_sha256") != capture):
+        action = ("localize its box with segment_surface or choose a new wrist viewing pose"
+                  if can_measure else "wrist measurement is unavailable. Choose another grounded target or "
+                  "change the view without closing and reassess from registered depth")
+        raise MotionRejected(f"Wrist pickup of {target} needs a current wrist mask and depth. {action}",
+            details={"kind": "wrist_measurement_required", "target": target,
+                     "can_measure": can_measure, "physics_advanced": False})
+    if "measured_description" in surface:
+        # A free description may change after seeing the wrist image. Require the proposed
+        # pinch to address that measurement, including partial-axis stages before close.
+        segments = list(pickup_segments(active, 0., 0.))
+        position = segments[-1].end if segments else np.asarray(active.start_pose["position"])
+        rotation = segments[-1].desired if segments else np.asarray(active.start_pose["orientation"])
+        if not pinch_inside_measurement(position, rotation, spec.tool.get("geometry", {}), surface):
+            raise ValueError("The planned pinch does not address the newly measured wrist surface")
+    return surface
+
+
+def admit_sensor_pickup(robot, active, spec, state, capture):
+    """Reject an obstructed proposal before activation or any motor request."""
+    if not any(task.gripper_target == "close" for task in active.plan.subtasks):
+        return
+    active.pickup_target = pickup_target(active, spec, state.get("observation", {}).get("geometry", {}))
+    cameras = state.get("controller_contract", {}).get("surface_cameras_available", ["wrist"])
+    measurement = check_wrist_pickup_surface(active, state["planning_guidance"].get("wrist_pickup_surface"),
+                                             spec, capture, can_measure="wrist" in cameras)
+    feedback = state.get("feedback") or {}
+    surface = feedback.get("surface_measurement") or {}
+    if (measurement is None and surface.get("status") == "measured"
+            and capture and surface.get("capture_sha256") == capture):
+        name = requested_pickup_name(state)
+        if active.pickup_target in (None, name):
+            measurement = {**surface, "target": name}
+    check = getattr(robot, "pickup_descent_conflict", None)
+    if check and (hit := check(active, measurement)):
+        guidance = ("Add the suggested transit before the original entry."
+                    if "suggested_transit_before_entry" in hit else
+                    "Revise the entry, pinch and wrist together using the current pickup options.")
+        raise MotionRejected(
+            f"Measured surface in the open {hit['part']} path to pose {hit['pose_index']}. "
+            f"{guidance} "
+            "If clearance is unresolved, inspect from another angle before closing.",
+            details={"kind": "pickup_descent_conflict", "physics_advanced": False,
+                     "target": active.pickup_target or (measurement or {}).get("target"), **hit})
+    if active.pickup_target is None and measurement and active.pickup_obstacles:
+        active.pickup_target = measurement.get("target")
+
+
+def pickup_motion_conflict(active, motion, observation):
+    """Jev can hold individual channels. Check the actual commanded sweep from encoder feedback."""
+    if motion.gripper == "close":
+        active.pickup_obstacles = None
+    if not active.pickup_obstacles or motion.trajectory_seconds is None:
+        return None
+    gap = fact(observation, "robot.gripper_aperture_m")
+    if gap is None:
+        return None
+    segment = PickupSegment(active.cursor, np.asarray(fact(observation, "robot.tcp_position")),
+        np.asarray(motion.target), Rotation.from_quat(fact(observation, "robot.tcp_orientation")).as_matrix(),
+        motion.orientation, gap)
+    return robolab_pickup_conflict(active.pickup_obstacles, [segment])
 
 
 def execute(robot, skills, options, *, client_factory=JevClient, planner_factory=WaypointPlanner):
@@ -78,17 +182,19 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
     max_decisions = options.get("max_decisions", 100)
     max_reobservations = options.get("max_reobservations", 10)
     use_simulator_truth = options.get("use_simulator_truth", True)
-    preflight_advisory = not use_simulator_truth and getattr(robot, "waypoint_preflight_advisory", False)
-    placement_guard_enabled = getattr(robot, "waypoint_container_placement_guard_enabled", True)
-    jev_model = os.getenv("TYPESAFE_MODEL", "jev-latest")
+    relax_closed_jaw_invariants = getattr(robot, "relax_closed_jaw_invariants", False)
+    official_task_completion_only = getattr(robot, "waypoint_official_task_completion_only", False)
+    local_model = options.get("decision_model")
+    jev_model = "jev-latest" if local_model else os.getenv("TYPESAFE_MODEL", "jev-latest")
     report = {"controller": PROTOCOL, "decision_policy": PROTOCOL, "control_mode": CONTROL_MODE,
         "question_version": PROMPT_VERSION, "protocol": PROTOCOL, "mode": "text",
-        "state_mode": "full_task_contract", "instruction": options["instruction"],
+        "state_mode": "compact_truth_waypoint_v1", "instruction": options["instruction"],
         "observation_source": "registered_dataset_metadata_and_privileged_simulator_truth",
         "image_uploads": False, "jev_image_uploads": False, "gpt_image_uploads": False,
         "jev_long_context": True, "jev_requested_model": jev_model, "jev_model": None,
         "action_probability_gate": False, "automatic_cleanup": False,
         "motion_executor": MOTION_VERSION, "motion_contract": motion_contract(),
+        "calls": 0, "input_tokens": 0, "output_tokens": 0, "jev_usage_complete": True,
         "max_calls": options["max_calls"], "max_gpt_calls": options["max_gpt_calls"],
         "max_decisions": max_decisions, "status": "running", "decisions": 0,
         "max_wall_seconds": options.get("timeout", DEFAULT_WALL_SECONDS),
@@ -100,6 +206,13 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
         "history": [], "waypoints": [], "ik_failures": [], "completion": None}
     report.update(use_simulator_truth=use_simulator_truth,
                   observation_profile=TRUTH_PROFILE if use_simulator_truth else SENSOR_PROFILE)
+    if not use_simulator_truth and options.get("evolution"):
+        report["evolution"] = options["evolution"]
+    if local_model is not None:
+        from jev_robot.decision_models import decision_model
+
+        report.update(decision_model=local_model, decision_repository=decision_model(local_model).repo,
+                      decision_load_seconds=options.get("decision_load_seconds"))
     if not use_simulator_truth:
         from jev_robot.waypoint_drawer_route import fit_top_entry
         from jev_robot.waypoint_plate_carry import PlateCarry
@@ -111,18 +224,21 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             PlacementCenters,
             check_pickup_lift,
             pickup_lift_loss,
-            validate_placement_handoff,
+            sorting_inventory_hint,
+            sorting_protections,
+            sorting_relations,
+            validate_deposited_payloads,
         )
         from jev_robot.waypoint_sensor_progress import (
-            SensorWaitProgress, endpoint_effect_mismatch, redundant_visual_wait,
-            surface_clearance_evidence, surface_tcp_relations,
+            SensorWaitProgress, endpoint_effect_mismatch,
+            surface_tcp_relations,
         )
         from jev_robot.waypoint_sensor_push import (
-            PUSH_HEIGHT_UNRESOLVED, PUSH_LOOKAHEAD_UNRESOLVED, PushProgress, SupportedPush,
+            PushProgress, SupportedPush,
             continuation_hint, unload_hint,
         )
         from jev_robot.waypoint_sensor_slide import sliding_contact_hint
-        from jev_robot.waypoint_skills import closure_goals, sliding_closure_goals
+        from jev_robot.waypoint_skills import closure_goals, needs_rotation_comparison, sliding_closure_goals
         from jev_robot.waypoint_task import container_placement_relations
 
         from jev_robot.waypoint_sensor_rotation import (
@@ -132,12 +248,12 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
 
         sensor_wait_progress = SensorWaitProgress()
         report["rotation_effects"] = []
-        report.update(observation_source="RGB-D/SAM3, robot encoder FK and optional anonymous finger touch; no simulator fallback",
-                      mode="multimodal", state_mode="sensor_task_contract",
+        report.update(observation_source="RGB-D/SAM3.1, robot encoder FK and optional anonymous finger touch; no simulator fallback",
+                      mode="multimodal", state_mode="compact_sensor_waypoint_v1",
                       completion_evidence="geometric_waypoint_acceptance; visual task outcome independently scored")
         report["motion_contract"] = {**{key: value for key, value in report["motion_contract"].items()
-            if not key.startswith("mujoco_")}, **sensor_control_contract(preflight_advisory=preflight_advisory)}
-        report["motion_contract"]["container_placement_guard_enforced"] = placement_guard_enabled
+            if not key.startswith("mujoco_")}, **sensor_control_contract()}
+        report["motion_contract"]["container_placement_guard_enforced"] = False
     client = planner = active = spec = current = placement_guard = landing_resume = None
     plate_carry = None
     drawer_transfers = ()
@@ -148,20 +264,24 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
     push_hint_key = push_hint = None
     feedback = None
     step = revision = 0
-    failed_plans = set()
     consecutive_finish_rejections = 0
     consecutive_motor_rejections = 0
     consecutive_plan_rejections = 0
     motor_rejection_context = None
     contact_recovery_attempts = {}
     closing_goal_ids = set()
-    sliding_goal_ids = set()
     drawer_closing_goals = placement_relations = {}
+    sorting = ()
     motion_progress = LocalMotionProgress()
     gripper_progress = GripperApertureProgress()
     wait_continuation = None
     captured_visualizations = set()
+    display_camera = None
     sensor_snapshot_captures = set()
+    wrist_pickup_results = {}
+    pickup_recovery = PickupRecovery()
+    mug_transfer = MugTransfer()
+    selected_pickup = None
 
     def check_stop():
         if (directory / "cancel").exists():
@@ -181,7 +301,7 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
         progress.apply(event)
         task_timing.apply(event)
         with (directory / "trace.jsonl").open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n")
+            stream.write(json.dumps(event, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
 
     def waypoint_guards(waypoint, observation, task=None):
         return waypoint.guards(observation, task,
@@ -195,75 +315,34 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             waypoint_only=not use_simulator_truth,
             ignore_sensor_effects=not use_simulator_truth)
 
-    def record_preflight_advisory(waypoint, observation, kind, message, **details):
-        emit("waypoint_preflight_advisory", message, {
-            "waypoint_id": waypoint.id, "observation_id": observation["observation_id"],
-            "kind": kind, "blocking": False, **details})
+    def log_jev_request(layer, state, questions, *, evidence=None):
+        data = {"state": state, "questions": questions}
+        # Replay keeps the complete references outside the request.
+        data.update(waypoint_id=active.id, active_waypoint=active.snapshot(),
+                    execution_evidence=evidence if evidence is not None else waypoint_acceptance_evidence(active, current))
+        emit("waypoint_jev_state", f"Self-contained {layer}-layer request", data)
 
-    def preview_sensor_path(answer, waypoint, observation, *, fit_push=False):
-        motion = waypoint.plan.motion
-        goal_links = set(waypoint.plan.goal_links)
-        sliding = goal_links <= sliding_goal_ids
-        direct_closure = (goal_links <= closing_goal_ids
-                          and not any(task.mode == "gripper" for task in waypoint.plan.subtasks))
-        fixed_path = (motion.kind == "path" and motion.frame_id == "world"
-                      and motion.anchor_policy == "freeze_at_activation"
-                      and all(all(pose["position_mask"]) and pose["orientation_constrained"]
-                              for pose in waypoint.poses))
-        if not waypoint.poses or not (direct_closure or fixed_path or sliding):
-            return answer, waypoint, None
+    def fit_supported_push(answer, waypoint, observation):
         preview = getattr(robot, "preview_waypoint_path", None)
-        if sliding:
-            preview = getattr(robot, "preview_waypoint_sliding_path", preview)
-        if not callable(preview):
-            return answer, waypoint, None
+        if not callable(preview) or waypoint.plan.motion.kind != "path" or not waypoint.poses:
+            return waypoint, None
         try:
-            fitted = (SupportedPush.fit(answer, waypoint, spec, observation, preview, anchor=push_context)
-                      if fit_push else None)
-            push = None
+            fitted = SupportedPush.fit(answer, waypoint, spec, observation, preview, anchor=push_context)
             if fitted is None:
-                route_preview = (preview if sliding or direct_closure else
-                                 getattr(robot, "preview_waypoint_transit_path", preview))
-                result = route_preview(waypoint.poses)
-            else:
-                original = waypoint.poses
-                answer, push, result = fitted
-                waypoint = ActiveWaypoint.activate(answer, spec, observation, waypoint.revision,
-                    relax_closed_jaw_invariants=preflight_advisory)
-                emit("waypoint_supported_push_fit", "Refine a declared push using the measured support and sampled reach", {
-                    "waypoint_id": waypoint.id, "payload_id": push.geometry.payload,
-                    "support_region_id": push.geometry.region, "nominal_support_clearance_m": push.clearance_m,
-                    "continuation_previewed": push.continuation_previewed,
-                    "input_push_endpoint": original[-1]["position"], "resolved_push_endpoint": waypoint.poses[-1]["position"]})
-        except MotionRejected as exc:
-            details = exc.details or {}
-            path = ["waypoint", "motion"]
-            if motion.kind == "path" and "pose_index" in details:
-                path += ["poses", details["pose_index"]]
-            violation = {"path": path, "type": "cartesian_path_unreachable", "message": str(exc)}
-            if details.get("kind") in {ARM_SURFACE_CONFLICT, PALM_DESCENT_CONFLICT,
-                                        PUSH_HEIGHT_UNRESOLVED, PUSH_LOOKAHEAD_UNRESOLVED}:
-                violation.update(type=details["kind"], evidence=details)
-            else:
-                if details.get("kind") == "cartesian_path_preview":
-                    violation["evidence"] = {key: details[key] for key in (
-                        "segment_fraction", "requested_pose", "last_reachable_pose", "position_error_m",
-                        "orientation_error_rad", "joint_limits_nearby") if key in details}
-            if preflight_advisory:
-                record_preflight_advisory(waypoint, observation, violation["type"], str(exc), violation=violation)
-                return answer, waypoint, None
-            if violation["type"] == "cartesian_path_unreachable":
-                report["ik_failures"].append({"waypoint_id": waypoint.id,
-                    "observation_id": observation["observation_id"], "episode_id": observation["episode_id"],
-                    "task_spec_hash": spec.fingerprint, "error": str(exc), "ik": details, "no_motion_applied": True})
-            raise PlannerProtocolError(str(exc), proposed=answer.model_dump(), violations=[violation]) from exc
-        if result:
-            result = dict(result)
-            waypoint.palm_descent_advisory = result.pop("palm_descent_advisory", None)
-        if result:
-            emit("waypoint_path_preview", "Numeric route sampled before execution; not a clearance guarantee",
-                 {"waypoint_id": waypoint.id, **result})
-        return answer, waypoint, push
+                return waypoint, None
+            proposal, push = fitted
+            refined = ActiveWaypoint.activate(proposal, spec, observation, waypoint.revision,
+                relax_closed_jaw_invariants=relax_closed_jaw_invariants)
+        except ValueError as exc:
+            emit("waypoint_push_fit_skipped", "Optional push refinement unavailable; retain original waypoint",
+                 {"waypoint_id": waypoint.id, "reason": str(exc)})
+            return waypoint, None
+        emit("waypoint_supported_push_fit", "Refine a declared push using the measured support and sampled reach", {
+            "waypoint_id": waypoint.id, "payload_id": push.geometry.payload,
+            "support_region_id": push.geometry.region, "nominal_support_clearance_m": push.clearance_m,
+            "continuation_previewed": push.continuation_previewed,
+            "input_push_endpoint": waypoint.poses[-1]["position"], "resolved_push_endpoint": refined.poses[-1]["position"]})
+        return refined, push
 
     def contact_only_guard_failure(failure):
         """Classify a soft interaction interruption without weakening safety."""
@@ -309,6 +388,7 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
         if client is not None:
             report.update(calls=client.calls, input_tokens=client.input_tokens,
                           output_tokens=getattr(client, "output_tokens", 0),
+                          jev_usage_complete=getattr(client, "usage_complete", None),
                           backend=getattr(client, "backend", "test_double"))
         if planner is not None:
             report["gpt"] = planner.summary()
@@ -316,9 +396,10 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             perception = robot.waypoint_perception_summary()
             report["perception_gpt"] = perception
             planning = report.get("gpt", {}) if planner is not None else {}
-            report["gpt"] = {**planning, "model": planning.get("model", perception.get("model")),
+            report["gpt"] = {**planning, "provider": options.get("vlm_provider", "gpt"),
+                "model": planning.get("model", perception.get("model")),
                 "max_calls": options["max_gpt_calls"], "planning_calls": planner.calls if planner is not None else 0,
-                **{key: (planner.summary().get(key, 0) if planner is not None else 0) + perception.get(key, 0)
+                **{key: planning.get(key, 0) + perception.get(key, 0)
                    for key in ("calls", "input_tokens", "output_tokens")}}
             report["gpt"]["requests"] = planning.get("requests", 0) + perception.get("requests", 0)
         if active is not None:
@@ -326,17 +407,15 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             checks = evidence = None
             if (current is not None and current["episode_id"] == active.episode_id
                     and current["task_spec_hash"] == active.task_spec_hash):
-                checks = [{"condition": node.model_dump(),
-                           "result": evaluate(node, current, active, final_pose=True)}
-                          for node in condition_nodes(active.plan.completion.test)]
                 evidence = waypoint_acceptance_evidence(active, current)
+                checks = evidence["local_completion"]["condition_results"]
             progress.snapshot(report["active_waypoint"], checks=checks, evidence=evidence)
-            _write_json(artifacts / f"{active.id}.json", active.snapshot())
+            _write_json(artifacts / f"{active.id}.json", report["active_waypoint"], compact=True)
         else:
             report["active_waypoint"] = None
         report["elapsed_seconds"] = time.monotonic() - started
         now = datetime.now(timezone.utc).isoformat()
-        report["waypoint_records"] = progress.public(now=now)
+        report["waypoint_records"] = progress.checkpoint(now=now)
         report["timing"] = {"started_at": started_at, "updated_at": now,
             "finished_at": now if report["status"] != "running" else None,
             "controller_seconds": report["elapsed_seconds"],
@@ -351,7 +430,7 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             report["timing"]["gpt_includes_sensor_registration"] = True
             report["timing"]["local_perception_seconds"] = report.get("perception_gpt", {}).get("local_perception_seconds")
         report["timing"].update(task_timing.snapshot({}, report, report["waypoint_records"], now=now))
-        _write_json(directory / "report.json", report)
+        _write_json(directory / "report.json", report, compact=True)
 
     def timed_request(provider, request_phase, callback, *args, **kwargs):
         source = planner if provider == "gpt" else client
@@ -363,17 +442,19 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             "first_call": first_call, "started_at": datetime.now(timezone.utc).isoformat(),
             "status": "running"}
         if provider == "jev":
+            report["jev_image_uploads"] |= kwargs.get("rgb") is not None
             request_data.update(questions=args[1], context=request_context(args[0]),
                                 images=kwargs.get("rgb") is not None, step=step)
         request_started = time.monotonic()
         emit("waypoint_request_started", "Waypoint model request started", request_data)
-        save()
+        # The live view consumes request events immediately. Persist the full
+        # report when the decision changes state, including errors and cancellation.
         status, error = "succeeded", None
         result = None
         try:
             if not use_simulator_truth:
                 robot.hold_waypoint_motion("await_model; hold motion and revalidate sensors before actuation")
-            result = callback(without_model_budgets(args[0]), *args[1:], **kwargs)
+            result = callback(*args, **kwargs)
             return result
         except BaseException as exc:
             status = "cancelled" if isinstance(exc, _StopRequested) else "failed"
@@ -387,7 +468,6 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                 **({"answers": result} if provider == "jev" and result is not None else {}),
                 "finished_at": datetime.now(timezone.utc).isoformat(),
                 "elapsed_seconds": time.monotonic() - request_started})
-            save()
 
     def observe(*, archive=True):
         check_stop()
@@ -402,22 +482,39 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
     def snapshot_key(observation):
         return observation.get("sensor_capture_sha256") or observation["sim_seconds"]
 
-    def snapshot_available(observation):
+    def snapshot_available(observation, view="snapshot"):
         return (report["reobservations"] < max_reobservations
-                and snapshot_key(observation) not in sensor_snapshot_captures)
+                and (snapshot_key(observation), view) not in sensor_snapshot_captures)
 
     def read_sensor_snapshot(observation, request):
-        names = sorted(set(request.entity_ids) - {"robot"})
+        surface = request.query_id == "segment_surface"
+        view = request.camera if surface else "snapshot"
+        if view == "wrist":
+            view = (view, tuple(request.box_xyxy_pixels))
+        names = [] if surface else sorted(set(request.entity_ids) - {"robot"})
         result = {"kind": "observation_result", "request": request.model_dump(),
                   "no_physics_advanced": True, "updated_entity_ids": []}
-        if not names or not snapshot_available(observation):
-            result["reason"] = "encoders_already_current" if not names else "snapshot_unavailable"
+        if not (surface or names) or not snapshot_available(observation, view):
+            result["reason"] = "encoders_already_current" if not surface and not names else "snapshot_unavailable"
             emit("waypoint_reobservation_skipped", "No new read-only measurement available", result)
             return observation, result
-        sensor_snapshot_captures.add(snapshot_key(observation))
+        sensor_snapshot_captures.add((snapshot_key(observation), view))
         report["reobservations"] += 1
+        if surface:
+            result["surface_measurement"] = robot.measure_waypoint_surface(request, observation["sensor_capture_sha256"])
+            target = pending_wrist_pickup(report["waypoints"], observation, placement_relations.values())
+            matched = wrist_measurement_for_target(target, request, result["surface_measurement"], spec,
+                                                   observation.get("sensor_capture_sha256"))
+            if matched is not None:
+                key = snapshot_key(observation), target
+                prior = wrist_pickup_results.get(key, {})
+                if ("measured_description" not in matched or prior.get("status") != "measured"
+                        or "measured_description" in prior):
+                    wrist_pickup_results[key] = matched
+            emit("waypoint_reobserved", "Measure selected RGB-D surface without moving", result)
+            return observation, result
         after = robot.query_waypoint_observation(request.model_copy(update={"entity_ids": names}))
-        sensor_snapshot_captures.add(snapshot_key(after))
+        sensor_snapshot_captures.add((snapshot_key(after), view))
         for name in names:
             old = observation.get("geometry", {}).get(name, {})
             new = after.get("geometry", {}).get(name, {})
@@ -441,7 +538,7 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
 
     def terminal(observation):
         check_stop()
-        if spec is not None and (observation["task_spec_hash"] != spec.fingerprint
+        if spec is not None and (observation["task_spec_hash"] != report["task_spec_hash"]
                                  or observation["episode_id"] != report["episode_id"]):
             raise JevError("Episode reset or task identity changed; old model output cannot execute")
         evaluation = observation["evaluation"]
@@ -458,10 +555,12 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             report.update(status="completed", completion={"verified": True, "source": "official_task_verifier" if official else "robot_sensor_verifier",
                 "evaluation": evaluation, "episode_id": observation["episode_id"],
                 "observation_id": observation["observation_id"], "automatic_cleanup": False})
-            emit("waypoint_task_completed", "Official task goal satisfied; no next GPT request" if official
+            emit("waypoint_task_completed", "Official task goal satisfied; no next VLM request" if official
                  else "Registered sensor task verifier satisfied; official scoring remains independent", report["completion"])
             return True
-        if evaluation.get("timed_out") or evaluation.get("terminated"):
+        if evaluation.get("timed_out"):
+            raise JevError("Official episode simulation time limit reached")
+        if evaluation.get("terminated"):
             raise JevError("Native episode terminated without task success")
         if observation["sim_seconds"] - report["initial_sim_seconds"] >= options.get("max_physics_seconds", DEFAULT_PHYSICS_SECONDS):
             raise JevError("Waypoint total physics-time budget exhausted")
@@ -475,20 +574,36 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
         if active is None or current is None or (active.id, capture_phase) in captured_visualizations:
             return
         visualization = capture_legacy_observation(robot, active, current, artifacts,
-                                                   capture_phase=capture_phase)
+                                                   capture_phase=capture_phase, camera=display_camera)
         captured_visualizations.add((active.id, capture_phase))
         emit("waypoint_visualization", "Local observation before or after waypoint execution", visualization)
 
     def invalidate(reason, details=None):
         nonlocal active, feedback, motor_rejection_context, placement_guard, landing_resume
         report["replans"] += 1
+        # A rejected proposal consumes no motion. Preserve a standalone box
+        # measurement for retries on this capture, even without a viewing move.
+        previous = feedback or {}
         feedback = {"kind": reason, "details": details, "completed": False}
+        if (reason == "plan_rejected" and previous.get("surface_measurement", {}).get("capture_sha256")
+                and previous["surface_measurement"]["capture_sha256"] == current.get("sensor_capture_sha256")):
+            feedback.update(request=previous["request"], surface_measurement=previous["surface_measurement"])
         report["last_failure"] = {**feedback, "step": step,
                                   "waypoint_id": None if active is None else active.id}
         if active is not None:
+            if (not use_simulator_truth
+                    and spec.tool.get("geometry", {}).get("source") == "robolab_panda_gripper_open_target"):
+                # Use the original bounds. The hand often occludes the failed pinch.
+                pickup_recovery.interrupted_pickup(active, reason, details, current, pickup_geometry)
+                mug_transfer.interrupted(active, selected_pickup, current)
+            if (reason in {"no_local_motion_progress", "pickup_descent_conflict"}
+                    and active.pickup_target and active.pickup_obstacles):
+                pickup_recovery.record(current.get("sensor_capture_sha256"), active, {
+                    **(details if isinstance(details, dict) else {}), "kind": reason,
+                    "target": active.pickup_target, "pose_index": active.cursor,
+                }, current.get("geometry"))
             active.status = "invalidated"
             capture_visualization("after")
-            failed_plans.add(physical_fingerprint(active.plan, active.poses))
             feedback["previous_waypoint"] = active.snapshot()
             last_execution = next((record for record in reversed(report["history"])
                 if record.get("waypoint_id") == active.id and "execution" in record), None)
@@ -498,24 +613,31 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                 "physics_step": current["physics_step"], "sim_seconds": current["sim_seconds"],
                 "measured_tcp_position_world_m": fact(current, "robot.tcp_position"),
                 "measured_tcp_orientation_xyzw": fact(current, "robot.tcp_orientation"),
-                "resolved_motion_poses": active.snapshot()["poses"],
+                "resolved_motion_poses": feedback["previous_waypoint"]["poses"],
                 "last_execution": None if last_execution is None else last_execution["execution"],
                 "execution_observation_id": None if last_execution is None else last_execution["observation_id"],
                 "scope": "Latest invalidated local attempt, retained across completed recovery waypoints. "
                     "Historical evidence, not a current obstacle, proven collision cause, persistent blockage "
                     "or permission to replay the failed trajectory. Reassess against the current capture."}
-            report["waypoints"].append(active.snapshot())
-            _write_json(artifacts / f"{active.id}.json", active.snapshot())
+            report["waypoints"].append(feedback["previous_waypoint"])
+            _write_json(artifacts / f"{active.id}.json", feedback["previous_waypoint"], compact=True)
             emit("waypoint_invalidated", "Local objective invalidated, not completed", feedback)
         elif reason == "plan_rejected":
             stage = details["stage"]
             emit("waypoint_plan_rejected", {
-                "protocol": "GPT response failed protocol validation; no motion applied",
-                "preflight": "Robot trajectory failed preflight; no motion applied",
+                "protocol": "VLM response failed protocol validation; no motion applied",
                 "admission": "Local objective cannot advance from current evidence; no motion applied",
             }[stage], feedback)
         else:
             emit("waypoint_plan_rejected", "Current observation became stale; no motion applied", feedback)
+        if (not use_simulator_truth and report.get("evolution", {}).get("selection", "auto") == "auto"
+                and (reason == "no_local_motion_progress" or (isinstance(details, dict)
+                     and details.get("kind") in {"mug_joint_reach", "cartesian_path_preview"}))):
+            repairs = diagnose_repairs(progress.public(), history=report["history"])
+            if repairs and repairs != report.get("automatic_repairs"):
+                report["automatic_repairs"] = repairs
+                emit("waypoint_automatic_repair", "Select a recovery from measured execution failures",
+                     {"repairs": repairs})
         active = placement_guard = landing_resume = None
         motion_progress.reset()
         gripper_progress.reset()
@@ -537,22 +659,7 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             return None
         return int(np.floor(remaining_physics(observation) * CONTROL_HZ + 1e-9))
 
-    def check_route_budget(waypoint, observation):
-        remaining = remaining_native_steps(observation)
-        if remaining is None:
-            return
-        costs = {task_id: steps for task_id, steps in staged_cartesian_steps(waypoint).items()
-                 if waypoint.subtask_states[task_id] != "completed"}
-        required = sum(costs.values())
-        if required <= remaining:
-            return
-        message = f"Staged Cartesian reference estimates {required} control steps with {remaining} remaining: {costs}."
-        if not preflight_advisory:
-            raise MotionRejected(message)
-        record_preflight_advisory(waypoint, observation, "execution_budget_forecast", message,
-                                  estimated_steps=required, remaining_steps=remaining, steps_by_subtask=costs)
-
-    def model_state(observation, *, planning=False):
+    def planner_state(observation, views):
         nonlocal push_hint_key, push_hint
         recent_waypoints = []
         for item in report["waypoints"][-8:]:
@@ -568,13 +675,13 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                 },
             })
         state = {"protocol": PROTOCOL, "prompt_version": PROMPT_VERSION,
-            "task_spec": spec.model_dump(), "task_spec_hash": spec.fingerprint,
-            "controller_contract": action_space(),
+            "task_spec": spec_data, "task_spec_hash": report["task_spec_hash"],
+            "controller_contract": action_space() if use_simulator_truth else sensor_control_contract(),
             "observation": observation_context(observation, spec), "active_waypoint": None if active is None else active.snapshot(),
             "execution_evidence": None if active is None else waypoint_acceptance_evidence(active, observation),
             "ik_failures": report["ik_failures"],
-            "recent_outcomes": [outcome_context(record, spec) for record in report["history"][-6:]], "feedback": feedback,
-            "history_policy": "Current observation and last six actual outcomes retain all fact values/availability under facts.values or actual_facts.values. "
+            "recent_outcomes": [outcome_context(record, spec) for record in report["history"][-4:]], "feedback": feedback,
+            "history_policy": "Current observation and last four actual outcomes retain all fact values/availability under facts.values or actual_facts.values. "
                 "Each entry inherits common_metadata and TaskSpec.metrics entity/unit/source unless overridden. Full raw trace is archived.",
             "geometry_precision": "Model-view geometry uses six decimal places (metres/radians); current facts and controller checks use raw precision.",
             "budget": {"jev_remaining": options["max_calls"] - (client.calls if client else 0),
@@ -587,67 +694,120 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             # This is a planning hint only. The archived state and all executor
             # budgets remain authoritative and are never relaxed by the model.
             "recent_waypoints": recent_waypoints}
-        if planning:
-            state["planning_guidance"] = planning_guidance(state)
-            if plate_carry is not None:
-                state["planning_guidance"]["plate_carry"] = plate_carry.guidance(observation, spec)
-            if not use_simulator_truth and (centers := placement_centers.hints(observation)):
-                state["planning_guidance"]["placement_centers_world"] = centers
-            native_steps = remaining_native_steps(observation)
-            if native_steps is not None:
-                state["planning_guidance"]["control_steps_remaining"] = native_steps
-            # The archive keeps the full ledger. The model only needs the
-            # latest few attempts to choose a materially different continuation.
-            state["recent_outcomes"] = state["recent_outcomes"][-4:]
-            state["waypoint_attempts"] = report["waypoints"][-4:]
-        if planning and "recovery_context" in report:
-            state["recovery_context"] = report["recovery_context"]
-        if planning and not use_simulator_truth:
+        if "evolution" in report:
+            state["evolution"] = report["evolution"]
+        state["planning_guidance"] = planning_guidance(state)
+        if plate_carry is not None:
+            state["planning_guidance"]["plate_carry"] = plate_carry.guidance(observation, spec)
+        if not use_simulator_truth and (centers := placement_centers.hints(observation)):
+            state["planning_guidance"]["placement_centers_world"] = centers
+        protected = sorting_protections(sorting, observation) if sorting else {}
+        if protected:
+            state["planning_guidance"]["leave_in_place"] = protected
+            if inventory := sorting_inventory_hint(spec.goal_tree["children"], sorting, observation,
+                                                   protected=protected):
+                search = getattr(robot, "waypoint_sorting_search", None)
+                if (search and fact(observation, "robot.gripper_command") == "open"
+                        and (cue := search(sorting[0].container))):
+                    inventory["wrist_search"] = cue
+                state["planning_guidance"]["sorting_inventory"] = inventory
+        native_steps = remaining_native_steps(observation)
+        if native_steps is not None:
+            state["planning_guidance"]["control_steps_remaining"] = native_steps
+        state["waypoint_attempts"] = report["waypoints"][-4:]
+        if report.get("rotation_effects"):
             state["rotation_progress"] = {"records": report["rotation_effects"],
                                            "semantics": ROTATION_HISTORY_SEMANTICS}
         if not use_simulator_truth:
-            state["controller_contract"] = sensor_control_contract(preflight_advisory=preflight_advisory)
-            if planning and not snapshot_available(observation):
+            if not snapshot_available(observation):
                 state["controller_contract"]["snapshot_available"] = False
             if observation["evaluation"].get("official_evaluator_access") == "task_success_boolean_only":
-                state["controller_contract"]["task_completion"] = {
+                completion_contract = {
                     "authoritative_signal": "observation.evaluation.task_success",
-                    "visual_assessments": "task.success and goal_N.satisfied are fallible visual judgments, not the official bit",
-                    "disagreement": "Visual true with official false is not a verifier fault. Continue the requested effect "
-                        "only when supported by current measurements and unchanged safety guards.",
                     "model_task_complete_available": False}
-            state["sensor_views"] = dict(robot.waypoint_sensor_inputs()["state"])
-            state["sensor_views"]["surface_tcp_relations"] = surface_tcp_relations(observation)
-            if planning:
-                state["sensor_views"]["clearance_evidence"] = surface_clearance_evidence(
-                    observation, sensor_views=state["sensor_views"])
-                for guard in drawer_transfers:
-                    relation = placement_relations.get((guard.goal_id, guard.payload))
-                    if relation is not None and (hint := guard.top_entry_hint(
-                            relation, observation, scene_points=drawer_scene_points)) is not None:
-                        state["planning_guidance"]["measured_top_entry_deposit"] = hint
-                        break
-                for goal in drawer_closing_goals.values():
-                    if (hint := sliding_contact_hint(spec, goal, observation)) is not None:
-                        state["planning_guidance"]["measured_sliding_contact"] = hint
-                        break
-                if push_context is not None:
-                    preview = getattr(robot, "preview_waypoint_path", None)
-                    key = (observation.get("sensor_capture_sha256"), observation["sim_seconds"],
-                           push_context.goal_id, push_context.payload)
-                    if callable(preview) and key != push_hint_key:
-                        remaining = remaining_physics(observation)
-                        route = continuation_hint(spec, push_context, observation, preview, remaining)
-                        push_hint = {"measured_push_continuation": route} if route is not None else {}
-                        recovery = report.get("recovery_context", {})
-                        if (route is None and recovery.get("kind") == "supported_push_alignment_reached"
-                                and recovery.get("sim_seconds") == observation["sim_seconds"]):
-                            unload = unload_hint(spec, push_context, observation, recovery["details"], preview, remaining)
-                            if unload is not None:
-                                push_hint["measured_push_unload"] = unload
-                        push_hint_key = key
-                    if push_hint is not None and push_hint_key == key:
-                        state["planning_guidance"].update(push_hint)
+                if official_task_completion_only:
+                    completion_contract["scope"] = (
+                        "The official evaluator scores the loaded benchmark task as a whole. "
+                        "Use current measurements and placement verdicts to plan individual waypoints. "
+                        "A satisfied placement protects its payload against another manipulation.")
+                else:
+                    completion_contract.update(
+                        visual_assessments="task.success and goal_N.satisfied are fallible visual judgments, not the official bit",
+                        disagreement="Visual true with official false is not a verifier fault. Continue the requested effect "
+                            "only when supported by current measurements and unchanged safety guards.")
+                state["controller_contract"]["task_completion"] = completion_contract
+            state["sensor_views"] = dict(views)
+            pickup_planning = getattr(robot, "waypoint_pickup_planning", None)
+            outside = sorting_pickup_targets(state)
+            pickup_options = {}
+            if pickup_planning and (outside is None or fact(observation, "robot.gripper_command") == "open"):
+                pickup_options = (pickup_planning(sorting_targets=outside) if outside is not None
+                                  else pickup_planning())
+            if protected:
+                pickup_options = {k: v for k, v in pickup_options.items() if k not in protected}
+            if pickup_options:
+                state["planning_guidance"]["pickup_options"] = pickup_options
+            state["sensor_views"]["surface_tcp_relations"] = surface_tcp_relations(observation, pickup_options)
+            target = pending_wrist_pickup(report["waypoints"], observation, placement_relations.values())
+            if target:
+                key = (snapshot_key(observation), target)
+                if key not in wrist_pickup_results and report["reobservations"] < max_reobservations:
+                    report["reobservations"] += 1
+                    result = robot.measure_wrist_pickup(target, observation["sensor_capture_sha256"])
+                    wrist_pickup_results[key] = result
+                    emit("waypoint_reobserved", "Measure pickup target at the wrist viewing pose",
+                         {"target": target, "surface_measurement": result, "no_physics_advanced": True})
+                state["planning_guidance"]["wrist_pickup_surface"] = {"target": target,
+                    **wrist_pickup_results.get(key, {"status": "snapshot_unavailable"})}
+                if not snapshot_available(observation):
+                    state["controller_contract"]["snapshot_available"] = False
+            state["controller_contract"]["surface_cameras_available"] = [
+                view["camera"] for view in state["sensor_views"].get("views", [])
+                if snapshot_available(observation, view["camera"])]
+            state["planning_guidance"]["measurements_remaining"] = max(0, max_reobservations - report["reobservations"])
+            if "wrist" in state["controller_contract"]["surface_cameras_available"]:
+                boxes = [view[1] for key, view in sensor_snapshot_captures
+                         if key == snapshot_key(observation) and isinstance(view, tuple) and view[0] == "wrist"]
+                if boxes:
+                    state["planning_guidance"]["tried_wrist_boxes_xyxy_pixels"] = sorted(boxes)
+            if recovery := pickup_recovery.guidance(observation.get("sensor_capture_sha256"),
+                                                     pickup_recovery_geometry(state)):
+                state["planning_guidance"]["pickup_recovery"] = recovery
+            for guard in drawer_transfers:
+                relation = placement_relations.get((guard.goal_id, guard.payload))
+                if relation is not None and (hint := guard.top_entry_hint(
+                        relation, observation, scene_points=drawer_scene_points)) is not None:
+                    state["planning_guidance"]["measured_top_entry_deposit"] = hint
+                    break
+            for goal in drawer_closing_goals.values():
+                if (hint := sliding_contact_hint(spec, goal, observation)) is not None:
+                    state["planning_guidance"]["measured_sliding_contact"] = hint
+                    break
+            if push_context is not None:
+                preview = getattr(robot, "preview_waypoint_path", None)
+                key = (observation.get("sensor_capture_sha256"), observation["sim_seconds"],
+                       push_context.goal_id, push_context.payload)
+                if callable(preview) and key != push_hint_key:
+                    remaining = remaining_physics(observation)
+                    route = continuation_hint(spec, push_context, observation, preview, remaining)
+                    push_hint = {"measured_push_continuation": route} if route is not None else {}
+                    recovery = report.get("recovery_context", {})
+                    if (route is None and recovery.get("kind") == "supported_push_alignment_reached"
+                            and recovery.get("sim_seconds") == observation["sim_seconds"]):
+                        unload = unload_hint(spec, push_context, observation, recovery["details"], preview, remaining)
+                        if unload is not None:
+                            push_hint["measured_push_unload"] = unload
+                    push_hint_key = key
+                if push_hint is not None and push_hint_key == key:
+                    state["planning_guidance"].update(push_hint)
+            repairs = repair_guidance(report.get("automatic_repairs"), state)
+            local = {(row["kind"], row["scope"]) for row in repairs}
+            for row in repair_guidance(report.get("evolution", {}).get("repairs"), state, historical=True):
+                if (row["kind"], row["scope"]) not in local:
+                    repairs.append(row)
+            if repairs:
+                state["planning_guidance"]["automatic_repairs"] = repairs
+            mug_transfer.screen(state, getattr(robot, "preview_waypoint_path", None))
         return state
 
     def unchanged_during_request(before, after):
@@ -719,37 +879,40 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
         if not use_simulator_truth:
             robot.configure_waypoint_sensors(skills=skills, options=options, archive=directory,
                                              emit=emit, check_stop=check_stop)
-            report.update(image_uploads=True, jev_image_uploads=True, gpt_image_uploads=True)
+            report.update(image_uploads=True, gpt_image_uploads=True)
             preparation = robot.prepare_waypoint_sensors()
             if preparation is not None:
                 report["scene_preparation"] = preparation
         spec = TaskSpec.model_validate(robot.bind_waypoint_task(instruction=options["instruction"],
             target_name=options.get("target_name", ""), destination_name=options.get("destination_name", "")))
+        spec_data = spec.model_dump()
+        spec_hash = spec.fingerprint
+        compare_rotation = not use_simulator_truth and needs_rotation_comparison(spec_data)
         if not use_simulator_truth:
-            spec_data = spec.model_dump()
             plate_carry = PlateCarry.bind(spec)
             closing_goal_ids = set(closure_goals(spec_data))
-            sliding_goal_ids = set(sliding_closure_goals(spec_data))
             drawer_closing_goals = sliding_closure_goals(spec_data, drawers_only=True)
             placement_relations = {(relation.goal_id, relation.payload): relation
                                    for relation in container_placement_relations(spec_data)}
+            if official_task_completion_only:
+                sorting = sorting_relations(spec.goal_tree.get("children", []), placement_relations.values())
             drawer_transfers = DrawerTransferGuard.bind(spec)
         if not use_simulator_truth and getattr(robot, "waypoint_task_success_source", None) == "official_task_success_boolean":
             report.update(allowed_simulator_signals=["task_success_boolean"],
                 completion_evidence="official_task_success_boolean; geometry and local effects remain sensor measured")
         for condition in spec.constraints:
             validate_condition(condition, spec, has_motion=False)
-        _write_json(artifacts / "task-spec.json", {"task_spec_hash": spec.fingerprint, **spec.model_dump()})
+        _write_json(artifacts / "task-spec.json", {"task_spec_hash": spec_hash, **spec_data})
         current = observe()
         if not use_simulator_truth:
             placement_centers = PlacementCenters(placement_relations.values(), current)
-        report.update(episode_id=current["episode_id"], task_spec_hash=spec.fingerprint,
+        report.update(episode_id=current["episode_id"], task_spec_hash=spec_hash,
                       initial_sim_seconds=current["sim_seconds"] - (
                           report.get("scene_preparation", {}).get("actual_seconds", 0.) if not use_simulator_truth else 0.),
                       safety_policy=spec.tool.get("safety_policy", "project_guards"),
                       safety_scope=spec.tool.get("safety_scope"))
         emit("waypoint_task_bound", "Trusted task identities, goals and capabilities bound", {
-            "task_spec_hash": spec.fingerprint, "role_bindings": spec.role_bindings,
+            "task_spec_hash": spec_hash, "role_bindings": spec.role_bindings,
             "goal_tree": spec.goal_tree, "capabilities": spec.capabilities, "unsupported": spec.unsupported,
             "safety_policy": report["safety_policy"], "safety_scope": report["safety_scope"]})
         if terminal(current):
@@ -761,9 +924,11 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             target = fact(current, "robot.tcp_position")
             orientation = Rotation.from_quat(fact(current, "robot.tcp_orientation")).as_matrix()
 
+            preparation_reader = getattr(robot, "read_waypoint_monitor_observation", robot.read_waypoint_observation)
+
             def preparation_monitor():
                 nonlocal current
-                current = robot.read_waypoint_observation()
+                current = preparation_reader()
                 return "task_goal_observed" if terminal(current) else None
 
             for _ in range(15):
@@ -788,45 +953,48 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             else:
                 raise JevError("Scene did not become stable during the bounded measured-pose hold")
             emit("waypoint_scene_ready", "Scene stable; planning may start", report["scene_preparation"])
-            save()
         client = client_factory(max_calls=options["max_calls"], archive=directory, emit=emit,
             check_stop=check_stop, require_highest=False, model=jev_model,
-            long_context=True, max_connect_wait_seconds=180.)
+            long_context=True, max_connect_wait_seconds=180.,
+            **({"local_model": local_model} if local_model else {}))
         # Model-selected task motion starts only after the measured-state hold.
-        planner_options = {}
-        if not use_simulator_truth:
-            read_families = getattr(robot, "waypoint_operation_families", None)
-            if callable(read_families) and (families := read_families()) is not None:
-                planner_options["operation_families"] = families
         planner = planner_factory(archive=directory, emit=emit, check_stop=check_stop,
+            provider=options.get("vlm_provider", "gpt"),
             max_calls=options["max_gpt_calls"] - perception_calls(), model=options.get("gpt_model"),
-            reasoning_effort=options.get("gpt_reasoning_effort"), **planner_options)
+            reasoning_effort=options.get("gpt_reasoning_effort"))
+        save()
         while step < max_decisions:
             check_stop()
             if not use_simulator_truth and terminal(current):
                 break
-            if not use_simulator_truth and revision > 0:
+            verify_visual_goals = active is None if official_task_completion_only else revision > 0
+            if not use_simulator_truth and verify_visual_goals:
                 visual_questions = robot.waypoint_sensor_questions()
                 if visual_questions:
                     from jev_robot.waypoint_sensor_context import visual_state
 
-                    identifiers = {identifier for question in visual_questions.values()
-                                   for identifier in question["instructions"]["entity_ids"]}
-                    evidence = visual_state(model_state(current), identifiers, questions=visual_questions)
+                    inputs = getattr(robot, "waypoint_visual_inputs", robot.waypoint_sensor_inputs)()
+                    evidence = visual_state(spec, current, inputs["state"], visual_questions)
                     if len(json.dumps(evidence, ensure_ascii=False).encode()) > options.get("max_context_bytes", 700_000):
                         raise JevError("Sensor visual context exceeds capacity; no evidence was truncated")
                     before = current
                     answers = timed_request("jev", "waypoint_sensor_verifier", client.ask,
                         evidence, visual_questions, phase="waypoint_sensor_verifier",
-                        rgb=robot.waypoint_sensor_inputs()["rgb"])
+                        rgb=inputs["rgb"])
                     current = observe()
                     try:
                         unchanged_during_request(before, current)
+                        if official_task_completion_only and (
+                                snapshot_key(before) != snapshot_key(current)
+                                or before["sim_seconds"] != current["sim_seconds"]):
+                            raise ValueError("Placement verification requires an unchanged RGB-D capture")
                     except ValueError as exc:
                         invalidate("stale_sensor_verifier_answer", str(exc))
                         continue
                     robot.apply_waypoint_sensor_evidence(answers)
                     current = observe()
+                    if active is None:
+                        save()
             if terminal(current):
                 break
             if active is None:
@@ -836,31 +1004,50 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                     pending_deposit = None
                     deposit = guard.deposit_after_transfer(transfer, spec, current)
                 if options["max_calls"] - client.calls < 2:
-                    raise JevError("A new waypoint requires two available Jev requests; no unused GPT request was sent")
-                if deposit is None and planner.calls + perception_calls() >= options["max_gpt_calls"]:
-                    raise JevError("Waypoint GPT request budget exhausted")
+                    raise JevError("A new waypoint requires two available Jev requests; no unused VLM request was sent")
+                if not use_simulator_truth:
+                    mug_transfer.update(current)
                 revision += 1
                 planned_snapshot = current
+                activation_snapshot = planned_snapshot
+                pickup_geometry = None
                 answer = None
+                selected_pickup = None
+                local_stage = None
                 supported_push = push_progress = None
                 rejection_stage = "protocol"
                 try:
                     if deposit is None:
                         is_replan = feedback is not None and feedback["kind"] not in {
                             "previous_waypoint_completed", "observation_result", "reobserved"}
-                        plan_kwargs = {} if use_simulator_truth else {"images": robot.waypoint_sensor_inputs()["images"]}
-                        state = model_state(current, planning=True)
+                        packet = {} if use_simulator_truth else robot.waypoint_sensor_inputs()
+                        plan_kwargs = {} if use_simulator_truth else {"images": packet["images"]}
+                        state = planner_state(current, packet.get("state"))
 
                         def request_plan(phase, state, replan):
                             proposal = timed_request("gpt", phase, planner.plan, state, revision=revision,
                                                      replan=replan, **plan_kwargs)
                             return proposal if isinstance(proposal, PlannerAnswer) else parse_proposal(proposal, spec, set())
 
-                        answer = request_plan("waypoint_planning", state, is_replan)
+                        if not use_simulator_truth and (feedback or {}).get("kind") == "previous_waypoint_completed":
+                            if mug_transfer.pending:
+                                mug_transfer.pending = False
+                                answer = mug_transfer.continuation(spec, current, getattr(robot, "preview_waypoint_path", None))
+                                if answer:
+                                    local_stage = "side_landing" if answer.waypoint.wrist_pickup_target else "rim_landing"
+                            elif choice := measured_rim_choice(state, mug_transfer.staged):
+                                proposal, selected_pickup = choice
+                                answer = parse_proposal(unwrap_reply(proposal, sensor=True), spec, set())
+                                local_stage = "fresh_rim_pickup"
+                        if answer is None:
+                            if planner.calls + perception_calls() >= options["max_gpt_calls"]:
+                                raise JevError("Waypoint VLM request budget exhausted")
+                            answer = request_plan("waypoint_planning", state, is_replan)
+                            selected_pickup = getattr(planner, "last_pickup", None)
                         try:
-                            validate_answer(answer, spec)
+                            validate_answer(answer, spec, require_arm=True)
                         except PlanConditionError as error:
-                            if (error.violations[0]["type"] != "stage_requires_final_pose" or use_simulator_truth
+                            if (local_stage or error.violations[0]["type"] != "stage_requires_final_pose" or use_simulator_truth
                                     or not current.get("sensor_capture_sha256")
                                     or not getattr(planner, "previous_proposal", None)
                                     or planner.calls + perception_calls() >= options["max_gpt_calls"]):
@@ -871,7 +1058,8 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                                        "output_not_activated": True}
                             answer = request_plan("waypoint_stage_repair", {**state,
                                 "feedback": {"kind": "plan_rejected", "details": details}}, True)
-                            validate_answer(answer, spec)
+                            selected_pickup = getattr(planner, "last_pickup", None)
+                            validate_answer(answer, spec, require_arm=True)
                     else:
                         answer, opening, deposit_evidence = deposit
                         validate_answer(answer, spec)
@@ -884,9 +1072,9 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                         if not use_simulator_truth and plate_carry is None:
                             raise ValueError("Choose an executable attempt or a useful observation instead of blocking: "
                                              + answer.blocking_reason)
-                        raise JevError("GPT planner blocked: " + answer.blocking_reason)
+                        raise JevError("VLM planner blocked: " + answer.blocking_reason)
                     if answer.status == "task_complete":
-                        raise ValueError("GPT claimed task_complete but trusted verifier is not satisfied")
+                        raise ValueError("VLM claimed task_complete but trusted verifier is not satisfied")
                     if answer.status == "need_observation":
                         progress.record(f"wp_{revision:04d}").update(status="observation_only",
                             command=answer.summary, finished_at=datetime.now(timezone.utc).isoformat())
@@ -899,42 +1087,48 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                                         "no_physics_advanced": True}
                             emit("waypoint_reobserved", "Registered read-only snapshot", feedback)
                         else:
+                            if (answer.observation_request.query_id == "segment_surface"
+                                    and snapshot_key(current) != snapshot_key(planned_snapshot)):
+                                raise ValueError("Camera capture changed before box segmentation; localize in the new view")
                             current, feedback = read_sensor_snapshot(current, answer.observation_request)
                         save()
                         continue
+                    arm = answer.waypoint.arm
+                    if arm is not None and robot.select_waypoint_arm(arm):
+                        previous_arm = fact(current, "robot.active_arm")
+                        current = activation_snapshot = observe()
+                        emit("waypoint_arm_selected", "Selected the planner's arm for this waypoint", {
+                            "waypoint_id": f"wp_{revision:04d}", "arm": arm, "previous_arm": previous_arm,
+                            "observation_id": current["observation_id"], "no_physics_advanced": True})
+                        if terminal(current):
+                            break
                     candidate = ActiveWaypoint.activate(answer, spec, current, revision,
-                        relax_closed_jaw_invariants=preflight_advisory)
-                    if use_simulator_truth and physical_fingerprint(candidate.plan, candidate.poses) in failed_plans:
-                        raise ValueError("Physically equivalent failed waypoint cannot be replayed with new wording")
-                    if not use_simulator_truth:
-                        if redundant_visual_wait(candidate, current, spec):
-                            raise ValueError("A stationary check already satisfied by advisory visual evidence cannot "
-                                             "confirm the false official result. Choose a measured task correction or "
-                                             "an observation that resolves a specific uncertainty.")
-                        rejection_stage = "preflight"
-                        if plate_carry is not None:
-                            try:
-                                plate_carry.check_plan(candidate, current, spec)
-                            except ValueError as exc:
-                                if not preflight_advisory:
-                                    raise
-                                record_preflight_advisory(candidate, current, "plate_carry_plan", str(exc))
-                        if deposit is None:
-                            answer, candidate, supported_push = preview_sensor_path(answer, candidate, current, fit_push=True)
-                            check_route_budget(candidate, current)
+                        relax_closed_jaw_invariants=relax_closed_jaw_invariants)
+                    if not use_simulator_truth and deposit is None:
+                        if sorting:
+                            validate_deposited_payloads(candidate.plan, spec, current, sorting)
+                        candidate, supported_push = fit_supported_push(answer, candidate, current)
+                        capture = current.get("sensor_capture_sha256")
+                        pickup_geometry = pickup_recovery_geometry(state)
                         try:
-                            validate_placement_handoff(candidate.plan, spec, current,
-                                robot.waypoint_sensor_inputs()["state"].get("post_release_placement_observations", {}))
-                        except ValueError as exc:
-                            if not preflight_advisory:
-                                raise
-                            record_preflight_advisory(candidate, current, "placement_handoff", str(exc))
+                            admit_sensor_pickup(robot, candidate, spec, state, capture)
+                            mug_transfer.guard(candidate, selected_pickup)
+                            check_mug_reach(robot, candidate, spec, current)
+                        except MotionRejected as exc:
+                            if (exc.details or {}).get("kind") != "mug_joint_reach" or candidate.pickup_target:
+                                pickup_recovery.record(capture, candidate, exc.details or {}, pickup_geometry)
+                            raise
+                        placement_guard = ContainerPlacementGuard.bind(spec, candidate.plan, activation_snapshot)
                     active = candidate
+                    display_camera = (pickup_display_camera(active.plan, state, target=active.pickup_target)
+                                      if not use_simulator_truth and deposit is None else None)
                     if supported_push is not None:
                         push_context = supported_push.geometry
-                    if deposit is None:
-                        placement_guard = (None if use_simulator_truth else
-                                           ContainerPlacementGuard.bind(spec, candidate.plan, planned_snapshot))
+                    if local_stage:
+                        emit("waypoint_mug_transfer", "Activate a measured mug reorientation stage",
+                             {"waypoint_id": active.id, "stage": local_stage,
+                              "target": active.plan.focus_entity_ids[0], "capture": capture})
+                    elif deposit is None:
                         active.planner_request_id = planner.requests
                     else:
                         placement_guard = guard
@@ -949,6 +1143,7 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                     invalidate("plan_rejected", {"error": str(exc), "stage": rejection_stage, "proposed":
                         exc.proposed if isinstance(exc, PlannerProtocolError) else
                         answer.model_dump() if isinstance(answer, PlannerAnswer) else answer,
+                        **(exc.details or {} if isinstance(exc, MotionRejected) else {}),
                         "violations": getattr(exc, "violations", []),
                         "consecutive_rejections": consecutive_plan_rejections,
                         "output_not_activated": True})
@@ -984,20 +1179,6 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                     if fit is None:
                         continue
                     fitted, first, hint = fit
-                    preview = getattr(robot, "preview_waypoint_transit_path", getattr(robot, "preview_waypoint_path", None))
-                    result = None
-                    try:
-                        check_route_budget(fitted, current)
-                        result = preview(fitted.poses[first:]) if callable(preview) else None
-                    except MotionRejected as exc:
-                        if not preflight_advisory:
-                            invalidate("drawer_route_unreachable", {"error": str(exc), "ik": exc.details,
-                                       "subtask": enabled[0].id, "no_motion_applied": True})
-                            break
-                        record_preflight_advisory(fitted, current, "drawer_route_preview", str(exc),
-                                                  subtask=enabled[0].id, evidence=exc.details)
-                    if result and (advisory := result.get("palm_descent_advisory")):
-                        fitted.palm_descent_advisory = {**advisory, "pose_index": first + advisory["pose_index"]}
                     emit("waypoint_drawer_route_fitted", "Resolve the declared drawer deposit from the measured grasp", {
                         "waypoint_id": active.id, "subtask": enabled[0].id, "observation_id": current["observation_id"],
                         "planned_positions": [p["position"] for p in active.poses[first:]],
@@ -1023,7 +1204,7 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                 and wait_continuation[:2] == (active.id, enabled[0].id)
                 and active.running == enabled[0].id
                 and completion_result is not True)
-            if not use_simulator_truth and robot.waypoint_sensor_questions():
+            if not use_simulator_truth and not official_task_completion_only and robot.waypoint_sensor_questions():
                 continuing_wait = False  # Fresh visual effect evidence is needed after a physical wait.
             previous_wait = wait_continuation
             wait_continuation = None
@@ -1051,39 +1232,17 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                     "waypoint_id": active.id, "subtask": choice, "selection_step": wait_selection_step,
                     "execution_evidence": acceptance})
             else:
-                question = subtask_question(active, current, offered, completion_result,
-                                            ignore_sensor_effects=not use_simulator_truth)
+                question = subtask_question(active, offered, completion_result,
+                    allow_snapshot=use_simulator_truth or (not offered and snapshot_available(current)))
                 questions = {"action": question}
-                image_kwargs = {}
-                if not use_simulator_truth:
-                    if offered or not snapshot_available(current):
-                        question["criteria"].pop("reobserve", None)
-                    question["instructions"] += ("\nSensor-only task: use measured RGB-D/encoders, not hidden contacts. "
-                        "Visual outcomes were judged independently; use the currently declared action eligibility, not an intended outcome. "
-                        "control_progress gives the resolved current path segment, final target and code-evaluated guards/effects. "
-                        "For an intermediate waypoint, measured TCP endpoint position/orientation and required robot commands are the local acceptance basis; "
-                        "grasp coupling, visual goal labels and placement stability are diagnostics, not finish gates. "
-                        "A false final completion with an enabled guarded motion is not by itself a reason to replan; "
-                        "intermediate path segments and long motions can require further bounded blocks.")
-                    image_kwargs = {"rgb": robot.waypoint_sensor_inputs()["rgb"]}
-                state = model_state(current)
-                if not use_simulator_truth:
-                    from jev_robot.waypoint_sensor_context import judgment_state
-
-                    state = judgment_state(state)
-                state["enabled_subtasks"] = [task.id for task in offered]
-                if use_simulator_truth:
-                    state["local_completion_result"] = completion_result
-                else:
-                    state["finish_eligible"] = acceptance["finish_eligible"]
-                state["last_request_control_only"] = remaining == 1
+                state = judgment_state(active, current, offered, acceptance, feedback=feedback,
+                    last_outcome=report["history"][-1] if report["history"] else None)
                 if len(json.dumps(state, ensure_ascii=False).encode()) > options.get("max_context_bytes", 700_000):
                     raise JevError("Jev context exceeds capacity; no evidence was truncated")
-                emit("waypoint_jev_state", "Self-contained first-layer request", {
-                    "state": without_model_budgets(state), "questions": questions})
+                log_jev_request("first", state, questions, evidence=acceptance)
                 before = current
                 answer = timed_request("jev", "waypoint_subtask", client.ask,
-                    state, questions, phase="waypoint_subtask", **image_kwargs)
+                    state, questions, phase="waypoint_subtask")
                 check_stop()
                 choice = answer["action"]["choice"]
                 if choice not in question["criteria"]:
@@ -1114,9 +1273,7 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                     feedback = {"kind": "finish_rejected", "completion": active.last_completion,
                         "waypoint_arrival": active.waypoint_arrival(current),
                         "guards": waypoint_guards(active, current), "original_conditions_unchanged": True,
-                        "condition_results": [{"condition": node.model_dump(),
-                            "result": evaluate(node, current, active, final_pose=True)}
-                            for node in condition_nodes(active.plan.completion.test)],
+                        "condition_results": acceptance["local_completion"]["condition_results"],
                         "continuous_since_sim_seconds": active.completion_clock.since,
                         "required_temporal": active.plan.completion.temporal.model_dump()}
                     emit("waypoint_finish_rejected", "Local finish is not supported by current facts", feedback)
@@ -1125,6 +1282,11 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                     save()
                     continue
                 active.status = "completed"
+                if not use_simulator_truth:
+                    mug_transfer.completed(selected_pickup)
+                    mug_transfer.update(current)
+                if active.pickup_target:
+                    pickup_recovery.clear(active.pickup_target)
                 capture_visualization("after")
                 record = {"waypoint_id": active.id, "kind": "verified", "result": "waypoint_completed",
                           "completion_observation_id": current["observation_id"], "plan": active.plan.model_dump(),
@@ -1137,7 +1299,6 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                 if placement_guard is not None and placement_guard.deposit_opening is None:
                     pending_deposit = active, placement_guard
                 active = placement_guard = landing_resume = None
-                failed_plans.clear()
                 feedback = {"kind": "previous_waypoint_completed",
                     "verified_outcome_ref": {"waypoint_id": record["waypoint_id"]}}
                 continue
@@ -1181,32 +1342,20 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             # answer is rejected, restore this snapshot so the retry remains
             # local without consuming a subtask decision.
             active.select(task)
-            questions, details = channels(active, task, spec, current)
+            questions, details = channels(active, task, current)
             missing_channels = unactuated_reference_error(active, task, current, details)
             if missing_channels is not None:
                 invalidate("motion_channels_cannot_reach_reference", missing_channels)
                 continue
             motor_answers = {}
             if questions:
-                motor_state = model_state(current)
-                motor_state.update(selected_subtask=task.model_dump(), channel_errors=details,
-                                   motor_frame="world", channel_questions_are_independent=True)
-                image_kwargs = {}
-                if not use_simulator_truth:
-                    from jev_robot.waypoint_sensor_context import channel_state
-
-                    motor_state = channel_state(motor_state)
-                    if task.mode == "gripper":
-                        image_kwargs["rgb"] = robot.waypoint_sensor_inputs()["rgb"]
-                    else:
-                        motor_state.pop("sensor_views", None)
+                motor_state = channel_state(active, task, current, details)
                 if len(json.dumps(motor_state, ensure_ascii=False).encode()) > options.get("max_context_bytes", 700_000):
                     raise JevError("Jev channel context exceeds capacity; no evidence was truncated")
-                emit("waypoint_jev_state", "Self-contained second-layer request", {
-                    "state": without_model_budgets(motor_state), "questions": questions})
+                log_jev_request("second", motor_state, questions)
                 before = current
                 motor_answers = timed_request("jev", "waypoint_channels", client.ask,
-                    motor_state, questions, phase="waypoint_channels", **image_kwargs)
+                    motor_state, questions, phase="waypoint_channels")
                 check_stop()
                 current = observe()
                 if terminal(current):
@@ -1252,6 +1401,10 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             if motion.seconds < quantum:
                 raise JevError("Waypoint total physics-time budget exhausted")
             motion_start_tcp = np.asarray(fact(current, "robot.tcp_position"))
+            if not use_simulator_truth and (hit := pickup_motion_conflict(active, motion, current)):
+                invalidate("pickup_descent_conflict", {**hit, "no_motion_applied": True,
+                    "guidance": "Selected channels would cross a measured surface. Revise the entry or wrist."})
+                continue
             if plate_carry is not None and (issue := plate_carry.motion_issue(active, task, motion, current)):
                 robot.hold_waypoint_motion(issue)
                 invalidate("plate_carry_guard", {"payload_id": plate_carry.payload, "reason": issue})
@@ -1269,13 +1422,6 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                 robot.hold_waypoint_motion("drawer transfer rejected before motion; replan from current measurements")
                 invalidate("drawer_transfer_guard", drawer_issue)
                 continue
-            check_placement = placement_guard_enabled and placement_guard is not None
-            placement_issue = (placement_guard.check(active, task, current, motion, start_tcp=motion_start_tcp)
-                               if check_placement else None)
-            if placement_issue is not None:
-                robot.hold_waypoint_motion("container placement rejected before motion; replan from current measurements")
-                invalidate("container_placement_guard", placement_issue)
-                continue
             sample_after = current
             failed_guard = None
             path_stop_evidence = None
@@ -1288,11 +1434,11 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
 
             reader = getattr(robot, "read_waypoint_monitor_observation", robot.read_waypoint_observation)
             select_reader = getattr(robot, "select_waypoint_motion_reader", None)
-            if not use_simulator_truth and select_reader and not (watching_push or check_placement):
+            if not use_simulator_truth and select_reader and not watching_push:
                 reader = select_reader(active)
 
             def monitor():
-                nonlocal sample_after, failed_guard, placement_issue, path_stop_evidence
+                nonlocal sample_after, failed_guard, path_stop_evidence
                 sample_after = reader()
                 active.check_identity(sample_after)
                 if not use_simulator_truth and task_succeeded(sample_after):
@@ -1315,11 +1461,6 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                                  or fact(sample_after, "safety.clear") is not True
                                  or any(item["result"] is not True for item in trusted))
                     return "safety_stop" if hard_stop else "local_guard_failed"
-                if check_placement:
-                    placement_issue = placement_guard.check(active, task, sample_after, motion,
-                        start_tcp=motion_start_tcp, in_flight=True)
-                    if placement_issue is not None:
-                        return "container_placement_guard"
                 if active.unexpected_scene_change(sample_after) is not None:
                     return "scene_changed"
                 if path_deviation(active, sample_after) is not None:
@@ -1351,15 +1492,12 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
             try:
                 motion_before = current
                 rotation_before = None
-                if not use_simulator_truth:
+                if compare_rotation:
                     rotation_before = begin_rotation_comparison(spec, active, task, current,
-                        robot.waypoint_sensor_inputs(), motion.orientation)
+                        robot.waypoint_sensor_inputs, motion.orientation)
                 execution = robot.execute_waypoint_motion(motion)
             except MotionRejected as exc:
-                if exc.details and exc.details.get("kind") == PALM_DESCENT_CONFLICT:
-                    invalidate(PALM_DESCENT_CONFLICT, {**exc.details, "error": str(exc),
-                        "pose_index": active.cursor, "no_motion_applied": True})
-                elif exc.details is None:
+                if exc.details is None:
                     invalidate("motion_rejected", str(exc))
                 else:
                     failure = {"waypoint_id": active.id, "observation_id": current["observation_id"],
@@ -1370,6 +1508,8 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                 current = observe()
                 continue
             current = observe()
+            if not use_simulator_truth and motion.gripper is not None:
+                placement_centers.record_gripper(motion.gripper, active.plan, motion_before, current)
             if plate_carry is not None:
                 if plate_carry.record(motion, motion_before, current):
                     report["plate_lift_evidence"] = {
@@ -1377,19 +1517,12 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                         "measured_z_m": fact(current, plate_carry.payload + ".z_m"),
                         "physics_step": current["physics_step"], "waypoint_id": active.id}
                     emit("waypoint_plate_lift_observed", "Plate rose during closed-jaw lift", report["plate_lift_evidence"])
-            if placement_issue is not None and placement_guard.goal_complete(current):
-                execution["placement_guard_suppressed"] = {
-                    **placement_issue, "goal_completion_ref": placement_guard.completion_ref,
-                    "goal_completed_in_post_motion_observation": current["observation_id"]}
-                placement_issue = None
             if failed_guard is not None:
                 execution["guard_failure"] = failed_guard
             if execution.get("stop_reason") == "path_stop_observed" and path_stop_evidence is not None:
                 execution["path_stop_evidence"] = path_stop_evidence
             if watching_push and push_progress.evidence is not None:
                 execution["supported_push_stop"] = push_progress.evidence
-            if placement_issue is not None:
-                execution["placement_guard"] = placement_issue
             lift_issue = (pickup_lift_loss(lift_payload, motion_before, current)
                           if lift_payload is not None else None)
             if lift_issue is not None:
@@ -1423,10 +1556,6 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                 reason = execution["supported_push_stop"]["kind"]
                 robot.hold_waypoint_motion(reason)
                 invalidate(reason, execution["supported_push_stop"])
-                continue
-            if placement_issue is not None:
-                robot.hold_waypoint_motion("container placement interrupted; replan from current measurements")
-                invalidate("container_placement_guard", placement_issue)
                 continue
             if lift_issue is not None:
                 robot.hold_waypoint_motion("payload no longer following after lift; replan from current measurements")
@@ -1512,9 +1641,6 @@ def _execute(robot, skills, options, client_factory, planner_factory, display_sp
                              or np.linalg.norm(commanded_rotation) >= LOCAL_ORIENTATION_PROGRESS_RAD)
                 stalled = {**stalled, "subtask": task.id,
                     "cause": stalled.get("cause", "servo_no_motion" if commanded else "all_channels_held")}
-                advisory = active.palm_descent_advisory
-                if advisory and advisory["pose_index"] == active.cursor:
-                    stalled["palm_descent_advisory"] = advisory
                 if use_simulator_truth:
                     stalled.update(channel_errors=details, selected_channels=motor_answers,
                         commanded_delta_m=np.asarray(commanded_delta).tolist(),

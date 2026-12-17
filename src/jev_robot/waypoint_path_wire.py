@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import copy
 
-from jev_robot.waypoint_sensor_wire import _without_titles, sensor_subtask_constants
+from jev_robot.waypoint_sensor_wire import _without_titles, subtask_constants
 
 
 def path_stage_schema(schema):
@@ -39,7 +39,7 @@ def path_stage_schema(schema):
         stage.pop("description", None)
         properties = stage["properties"]
         properties.pop("after")
-        for field in sensor_subtask_constants(mode.lower()):
+        for field in subtask_constants(mode.lower(), sensor=True):
             properties.pop(field, None)
         if mode in motor_modes:
             properties.pop("end_pose_index")
@@ -81,7 +81,7 @@ def expand_path_stages(answer, *, compact=False):
         mode = task.get("mode")
         if mode not in ("translate", "rotate", "pose", "gripper", "wait"):
             raise ValueError("Unknown staged subtask mode")
-        constants = sensor_subtask_constants(mode)
+        constants = subtask_constants(mode, sensor=True)
         if constants.keys() & task.keys():
             raise ValueError("Staged subtasks omit fields fixed by their mode")
         stage = dict(task)
@@ -99,13 +99,3 @@ def expand_path_stages(answer, *, compact=False):
         stages.append(stage)
     return {**answer, "waypoint": {**waypoint,
         "motion": {**motion, "kind": "path", "poses": poses}, "subtasks": stages}}
-
-
-def path_stage_prompt(system):
-    """Describe the generated representation without duplicating controller protocol guidance."""
-    start = system.index("- Exactly one subtask is selected per motor round.")
-    end = system.index("\n- Use stop_when", start)
-    return system[:start] + """- Exactly one subtask is selected per motor round. In staged_path, list subtasks in execution order.
-  Each motor owns poses (2-8 total); indices and after are derived. Jaw actions use mode=gripper,
-  gripper_target=open/close and measured done_when. For ordinary pose/path use end_pose_index=null.
-  Use until_done and 4 mm / 0.05 rad arrival tolerances.""" + system[end:]

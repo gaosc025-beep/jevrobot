@@ -1,14 +1,11 @@
 """Measured sensor-only diagnostics; never change acceptance or command a motion."""
 from __future__ import annotations
 
-from itertools import product
-
 import numpy as np
 from scipy.spatial.transform import Rotation
 
 from jev_robot.waypoint_conditions import evaluate, fact
 from jev_robot.waypoint_schema import condition_nodes
-from jev_robot.waypoint_sensor_geometry import plane_sample_relation
 
 VISUAL_STALL_WAITS = 6
 VISUAL_STALL_SECONDS = .75
@@ -29,7 +26,7 @@ def redundant_visual_wait(active, observation, spec):
                for node in condition_nodes(active.plan.completion.test))
 
 
-def surface_tcp_relations(observation):
+def surface_tcp_relations(observation, targets=None):
     tcp = fact(observation, "robot.tcp_position")
     if tcp is None:
         return {}
@@ -39,12 +36,15 @@ def surface_tcp_relations(observation):
     axis, pad = tool.get("jaw_closing_axis_tcp"), tool.get("contact_pad_midpoint_tcp")
     result = {}
     for name, geometry in observation.get("geometry", {}).items():
+        coupled = fact(observation, name + ".motion_coupled")
+        if targets is not None and not coupled and name not in targets:
+            continue
         position = fact(observation, name + ".position")
         if position is None:
             continue
         offset = np.asarray(position) - tcp
         relation = {"visible_median_minus_tcp_world_m": offset.tolist(),
-                    "motion_coupled": fact(observation, name + ".motion_coupled")}
+                    "motion_coupled": coupled}
         if rotation is not None:
             relation["visible_median_tcp_m"] = (offset @ rotation).tolist()
             if pad is not None:
@@ -61,83 +61,6 @@ def surface_tcp_relations(observation):
                         relation["aperture_minus_sample_span_m"] = float(aperture - span)
         result[name] = relation
     return result
-
-
-def surface_clearance_evidence(observation, *, sensor_views=None):
-    """Compare the calibrated tool and current co-moving samples to finite patches."""
-    tcp, quaternion = (fact(observation, reference) for reference in (
-        "robot.tcp_position", "robot.tcp_orientation"))
-    if tcp is None or quaternion is None:
-        return {}
-    tool = observation.get("robot", {}).get("tool", {}).get("geometry", {})
-    box = tool.get("collision_aabb_tcp", {})
-    low = np.asarray(box.get("minimum", []), dtype=float)
-    high = np.asarray(box.get("maximum", []), dtype=float)
-    corners = None
-    if (tool.get("frame") == "encoder_reported_tcp" and tool.get("units") == "m"
-            and low.shape == high.shape == (3,) and np.isfinite(low).all() and np.isfinite(high).all()
-            and np.all(low <= high)):
-        local = np.array(list(product(*zip(low, high))))
-        corners = local @ Rotation.from_quat(quaternion).as_matrix().T + tcp
-    geometry = {name: shape for name, shape in observation.get("geometry", {}).items()
-                if shape.get("coordinate_frame") == "world"}
-    visible, coupled = {}, {}
-    for name, shape in geometry.items():
-        samples = np.asarray(shape.get("surface_samples_world_m", []), dtype=float)
-        if samples.ndim == 2 and samples.shape[1] == 3 and len(samples) and np.isfinite(samples).all():
-            visible[name] = samples
-            if fact(observation, name + ".motion_coupled") is True:
-                coupled[name] = samples
-
-    def relations(plane, *, exclude=None):
-        tcp_relation = plane_sample_relation([tcp], plane)
-        if tcp_relation is None:
-            return None
-        return {"tcp_signed_distance_m": tcp_relation["signed_distance_range_m"][0],
-            "tool_envelope": None if corners is None else plane_sample_relation(corners, plane),
-            "visible_samples": {name: {**plane_sample_relation(samples, plane),
-                "motion_coupled": fact(observation, name + ".motion_coupled")}
-                for name, samples in visible.items() if name != exclude},
-            "co_moving_visible_samples": {name: plane_sample_relation(samples, plane)
-                for name, samples in coupled.items() if name != exclude}}
-
-    patches = []
-    for name, shape in geometry.items():
-        for index, plane in enumerate(shape.get("surface_planes", [])):
-            relation = relations(plane, exclude=name)
-            if relation is not None:
-                patches.append({"entity_id": name, "plane_index": index, **relation})
-    local, historical = [], []
-    if sensor_views is not None:
-        for camera, regions in sensor_views.get("current_local_scene_patches", {}).get("views", {}).items():
-            for name, region in regions.items():
-                for index, plane in enumerate(region.get("surface_planes", [])):
-                    relation = relations(plane)
-                    if relation is not None:
-                        local.append({"camera": camera, "query_region_id": name, "plane_index": index,
-                            "current_measurement": True, **relation})
-        for index, record in enumerate(sensor_views.get("historical_local_scene_patches", {}).get("records", [])):
-            relation = relations(record.get("surface_plane", {}))
-            if relation is not None:
-                historical.append({"record_index": index, "capture_ref": record.get("capture_ref"),
-                    "query_region_id": record.get("query_region_id"),
-                    "age_physics_seconds": record.get("age_physics_seconds"),
-                    "current_measurement": False, "static_patch_assumption_verified": False, **relation})
-    local = sorted(local, key=lambda item: abs(item["tcp_signed_distance_m"]))[:24]
-    return {"observation_id": observation["observation_id"], "physics_step": observation["physics_step"],
-        "tool_envelope": None if corners is None else {"source": tool.get("source"),
-            "bounds_world_m": [corners.min(axis=0).tolist(), corners.max(axis=0).tolist()]},
-        "patch_relations": patches,
-        "local_patch_relations": local, "historical_patch_relations": historical,
-        "semantics": "Current measurements only. Plane sign follows normal_world, not a safe side. "
-            "projection_bounds_overlap is a broad-phase rectangle test, not contact or occupied area; "
-            "patch holes and extrapolation remain unknown. Tool bounds conservatively cover the jaw range, "
-            "not the arm or held object. Co-moving samples are partial visible surfaces, not a secure grasp, "
-            "the physical bottom or a guaranteed future rigid transform. No collision, passage ceiling, "
-            "full clearance or task infeasibility is established by these ranges. visible_samples remain "
-            "current measurements when motion coupling is false/unknown, never certified carried geometry. "
-            "Local query membership is not patch identity. Historical relations assume an unchanged old "
-            "finite patch only for conditional planning; they are not current measurements or executable facts."}
 
 
 def endpoint_effect_mismatch(active, task, observation, channel_errors):

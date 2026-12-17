@@ -2,10 +2,17 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import connected_components
 
 SURFACE_PLANE_INLIER_M = .002
+
+
+def points_in_bounds(cloud, low, high):
+    """Inclusive XYZ bounds without allocating two full H×W×3 comparison arrays."""
+    local = (cloud[..., 0] >= low[0]) & (cloud[..., 0] <= high[0])
+    for axis in (1, 2):
+        local &= cloud[..., axis] >= low[axis]
+        local &= cloud[..., axis] <= high[axis]
+    return local
 
 
 def mask_window(mask):
@@ -45,21 +52,22 @@ def coherent_depth_mask(mask, cloud, *, minimum_points=30, anchors=None):
     y0, y1, x0, x1 = rows.min(), rows.max() + 1, columns.min(), columns.max() + 1
     local = valid[y0:y1, x0:x1]
     points = cloud[y0:y1, x0:x1]
-    indices = np.full(local.shape, -1, dtype=np.int32)
-    indices[local] = np.arange(count)
-    sources, targets = [], []
-    for a, b in ((np.s_[:-1, :], np.s_[1:, :]), (np.s_[:, :-1], np.s_[:, 1:])):
+    import cv2
+
+    height, width = local.shape
+    lattice = np.zeros((2 * height - 1, 2 * width - 1), dtype=np.uint8)
+    lattice[::2, ::2] = local
+    for a, b, edges in ((np.s_[:-1, :], np.s_[1:, :], lattice[1::2, ::2]),
+                        (np.s_[:, :-1], np.s_[:, 1:], lattice[::2, 1::2])):
         adjacent = local[a] & local[b]
         distances = np.linalg.norm(points[a][adjacent] - points[b][adjacent], axis=1)
         # Adapt to sampling resolution, but do not let a few silhouette jumps
         # raise the continuity threshold for the rest of the mask.
         spacing = np.median(distances) if len(distances) else 0.
         connected = distances <= max(.004, 4. * spacing)
-        sources.append(indices[a][adjacent][connected])
-        targets.append(indices[b][adjacent][connected])
-    source, target = np.concatenate(sources), np.concatenate(targets)
-    graph = coo_matrix((np.ones(len(source), dtype=np.uint8), (source, target)), shape=(count, count))
-    _, labels = connected_components(graph, directed=False)
+        edges[adjacent] = connected
+    _, components = cv2.connectedComponents(lattice, connectivity=4)
+    labels = components[::2, ::2][local]
     sizes = np.bincount(labels)
     substantial = sizes >= minimum_points
     if anchors is not None:
@@ -84,6 +92,14 @@ def coherent_depth_mask(mask, cloud, *, minimum_points=30, anchors=None):
         return cleaned, quality
     quality["status"] = "fragmented_unresolved"
     return valid, quality
+
+
+def tracked_depth_support(mask, cloud):
+    valid, depth_filter = coherent_depth_mask(mask, cloud)
+    pixels = depth_filter["input_depth_points"] - depth_filter["rejected_depth_points"]
+    mask_pixels = int(np.count_nonzero(mask))
+    return valid, {"visible_pixels": pixels, "mask_pixels": mask_pixels,
+                   "depth_valid_ratio": pixels / mask_pixels if mask_pixels else 0., "depth_filter": depth_filter}
 
 
 def spatial_surface_samples(points, maximum=48):
@@ -131,33 +147,6 @@ def samples_over_observed_patch(points, plane):
     return points[inside][observed]
 
 
-def plane_sample_relation(points, plane):
-    """Algebraic patch diagnostics, never an occupied volume or clearance proof."""
-    points = np.asarray(points, dtype=float)
-    center = np.asarray(plane.get("point_world_m", []), dtype=float)
-    normal = np.asarray(plane.get("normal_world", []), dtype=float)
-    if (points.ndim != 2 or points.shape[1] != 3 or not len(points)
-            or center.shape != (3,) or normal.shape != (3,)
-            or not all(np.isfinite(value).all() for value in (points, center, normal))
-            or np.linalg.norm(normal) < 1e-12):
-        return None
-    normal = normal / np.linalg.norm(normal)
-    distance = (points - center) @ normal
-    result = {"signed_distance_range_m": [float(distance.min()), float(distance.max())],
-              "projection_bounds_overlap": None}
-    axes = np.asarray(plane.get("tangent_axes_world", []), dtype=float)
-    bounds = np.asarray(plane.get("bounds_plane_m", []), dtype=float)
-    if (axes.shape == (2, 3) and bounds.shape == (2, 2)
-            and np.isfinite(axes).all() and np.isfinite(bounds).all()
-            and np.all(bounds[0] <= bounds[1])
-            and np.allclose(axes @ axes.T, np.eye(2), atol=1e-6)
-            and np.allclose(axes @ normal, 0., atol=1e-6)):
-        projected = (points - center) @ axes.T
-        result["projection_bounds_overlap"] = bool(np.all(projected.max(axis=0) >= bounds[0])
-                                                     and np.all(projected.min(axis=0) <= bounds[1]))
-    return result
-
-
 def measured_surface_planes(mask, cloud, *, maximum=2):
     """Find observed planar patches of any orientation, independent of semantics.
 
@@ -165,11 +154,8 @@ def measured_surface_planes(mask, cloud, *, maximum=2):
     remain unobserved: neither its bounding rectangle nor the fitted plane is a
     complete support, container interior, traversable region or collision model.
     """
-    rows, columns = np.nonzero(mask)
-    if len(rows) < 30:
-        return []
-    y0, y1, x0, x1 = rows.min(), rows.max() + 1, columns.min(), columns.max() + 1
-    p, m = cloud[y0:y1, x0:x1], mask[y0:y1, x0:x1]
+    window = mask_window(mask)
+    p, m = cloud[window], mask[window]
     if min(m.shape) < 3:
         return []
     dx, dy = p[1:-1, 2:] - p[1:-1, :-2], p[2:, 1:-1] - p[:-2, 1:-1]
@@ -215,21 +201,23 @@ def measured_surface_planes(mask, cloud, *, maximum=2):
             continue
         center = observed.mean(axis=0)
         low, high = np.min(observed, axis=0), np.max(observed, axis=0)
-        # Image differentials avoid arbitrary PCA rotation on near-square patches.
-        tangent = dx[good][inliers].mean(axis=0)
-        tangent -= (tangent @ normal) * normal
-        tangent = tangent / np.linalg.norm(tangent) if np.linalg.norm(tangent) > 1e-12 else axes[:, 2]
-        tangents = np.stack((tangent, np.cross(normal, tangent)))
-        projected = (observed - center) @ tangents.T
-        patch_low, patch_high = projected.min(axis=0), projected.max(axis=0)
         patch = {"point_world_m": center.tolist(), "normal_world": normal.tolist(),
                  "bounds_world_m": [low.tolist(), high.tolist()], "observed_points": len(observed),
-                 "tangent_axes_world": tangents.tolist(),
-                 "bounds_plane_m": [patch_low.tolist(), patch_high.tolist()],
-                 "observed_rows_v_low_to_high": _coverage_rows(projected, patch_low, patch_high),
                  "residual_p95_m": float(np.percentile(np.abs((observed - center) @ normal), 95))}
         if abs(normal[2]) >= .95:
             patch["xy_observed_rows_y_low_to_high"] = _coverage_rows(observed[:, :2], low[:2], high[:2])
+        else:
+            # Use local axes only when a world XY projection would flatten the patch.
+            tangent = dx[good][inliers].mean(axis=0)
+            tangent -= (tangent @ normal) * normal
+            length = np.linalg.norm(tangent)
+            tangent = tangent / length if length > 1e-12 else axes[:, 2]
+            tangents = np.stack((tangent, np.cross(normal, tangent)))
+            projected = (observed - center) @ tangents.T
+            patch_low, patch_high = projected.min(axis=0), projected.max(axis=0)
+            patch.update(tangent_axes_world=tangents.tolist(),
+                         bounds_plane_m=[patch_low.tolist(), patch_high.tolist()],
+                         observed_rows_v_low_to_high=_coverage_rows(projected, patch_low, patch_high))
         result.append(patch)
         remaining &= ~((np.abs((candidates - center) @ normal) <= .003)
                        & (np.abs(directions @ normal) >= .98))

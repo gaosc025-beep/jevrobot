@@ -98,7 +98,8 @@ class WaypointTaskTiming:
             self.display.extend(spans(data.get("spans")))
             return
         if kind in {"understanding_request", "waypoint_gpt_request"}:
-            self._wire(kind, data.get("provider", "gpt"), data.get("status"), data,
+            # Historical reports group grounding and planning under gpt_task_seconds.
+            self._wire(kind, "gpt", data.get("status"), data,
                        event.get("timestamp"), data.get("response") or {}, data.get("progress") or {})
         elif kind in {"jev_request", "jev_answer", "jev_api_error"}:
             status = {"jev_request": "started", "jev_answer": "succeeded", "jev_api_error": "failed"}[kind]

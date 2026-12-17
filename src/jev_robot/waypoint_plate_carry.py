@@ -49,7 +49,7 @@ class PlateCarry:
         return .65 <= radius <= 1.35 and box[0, 2] - .015 <= point[2] <= box[1, 2] + .02
 
     def guidance(self, obs, spec):
-        hint = {"payload_id": self.payload, "method": "rim pinch, vertical lift, carry, lower and open",
+        hint = {"payload_id": self.payload, "method": "rim pinch and vertical lift, then plan carry from observed rise",
                 "plate_lift_observed": self.lifted, "minimum_measured_rise_m": MIN_RISE}
         box = self._box(obs)
         if box is not None:
@@ -74,7 +74,7 @@ class PlateCarry:
         if affected - {"robot"} != {self.payload}:
             raise ValueError(f"Only move {self.payload} (plate); other entities are references or obstacles.")
         if not plan.staged_path or active.frame_id != "world":
-            raise ValueError("Plate carry requires an ordered world path with explicit rim-close, lift and release stages.")
+            raise ValueError("Use an ordered world path for plate pickup or placement.")
         tasks = plan.subtasks
         jaws = [(i, t.gripper_target) for i, t in enumerate(tasks) if t.mode == "gripper"]
         sequence = [target for _, target in jaws]
@@ -82,13 +82,12 @@ class PlateCarry:
             if sequence != ["open"] or jaws[-1][0] != len(tasks) - 1 or not tasks[0].motion_ref:
                 raise ValueError("Plate already lifted: keep it closed through carry and lowering, then open at the landing.")
             return
-        if (sequence not in (["open", "close", "open"], ["close", "open"])
-                or jaws[-1][0] != len(tasks) - 1):
-            raise ValueError("Use executable gripper stages: open for the rim, close at the plate, lift, carry, lower, open. No pushes or waits for closure.")
+        if sequence not in (["open", "close"], ["close"]):
+            raise ValueError("End plate pickup after approaching with open jaws, closing at the rim and lifting.")
         aperture = fact(obs, "robot.gripper_aperture_m")
         if sequence[0] != "open" and (fact(obs, "robot.gripper_command") == "closed" or not aperture or aperture < .03):
             raise ValueError("Open the jaws before approaching the plate rim.")
-        close = jaws[-2][0]
+        close = jaws[-1][0]
         if close == 0 or tasks[close-1].end_pose_index is None:
             raise ValueError("Descend to the measured plate rim immediately before closing the jaws.")
         idx = tasks[close-1].end_pose_index
@@ -100,12 +99,10 @@ class PlateCarry:
         # The visible bounds approximate the elliptical rim; pad depth can differ from TCP height.
         if not self.at_rim(pinch, box):
             raise ValueError("The close pose must straddle the measured plate rim, not a neighboring body or empty space.")
-        if idx + 1 >= len(points) or points[idx+1, 2] - pinch[2] < MIN_RISE or np.linalg.norm(
-                points[idx+1, :2] - pinch[:2]) > XY_TOL:
-            raise ValueError("After closing on the plate, lift vertically at the same XY before any lateral travel.")
-        if (len(points) < idx + 4 or points[-1, 2] >= np.max(points[idx+1:, 2]) - XY_TOL
-                or not any(np.linalg.norm(p[:2] - pinch[:2]) > XY_TOL for p in points[idx+2:])):
-            raise ValueError("Follow the lift with a carry to the destination, then lower and open.")
+        lift = points[idx + 1:]
+        if (len(lift) != 1 or lift[0, 2] - pinch[2] < MIN_RISE
+                or np.linalg.norm(lift[0, :2] - pinch[:2]) > XY_TOL):
+            raise ValueError("End the pickup path with a vertical lift at the same XY. Plan carry after observing the plate rise.")
         # An empty hand may approach a rim locally; it may not sweep across the table to get there.
         prev = np.asarray(active.start_pose["position"])
         for p in points[:idx+1]:

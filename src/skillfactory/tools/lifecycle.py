@@ -20,7 +20,8 @@ def _local_port(url):
     return endpoint.port or 80
 
 
-def _service_state(client, url, timeout, *, model_id, model_revision, name, require_box=False):
+def _service_state(client, url, timeout, *, model_id, model_revision, name,
+                   require_box=False, require_tracking=False):
     try:
         response = client.get(url + '/health', timeout=max(.001, min(2, timeout)))
     except httpx.ConnectError:
@@ -31,7 +32,8 @@ def _service_state(client, url, timeout, *, model_id, model_revision, name, requ
         if (not isinstance(data, dict) or data.get('model') != model_id
                 or data.get('model_revision') != model_revision
                 or data.get('schema_version') != 1 or type(data.get('ready')) is not bool
-                or (require_box and data.get('box_prompt_available') is not True)):
+                or (require_box and data.get('box_prompt_available') is not True)
+                or (require_tracking and data.get('video_tracking_available') is not True)):
             raise ValueError('Unexpected model or health response')
     except (httpx.HTTPError, ValueError) as exc:
         raise ToolError(

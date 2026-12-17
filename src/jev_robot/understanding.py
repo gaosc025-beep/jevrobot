@@ -20,9 +20,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from cap_policy.agents.agent_client import AgentError, RelayClient, agents_config_path, load_config
 from cap_policy.agents.model_catalog import read_catalog
+from cap_policy.agents.usage import token_usage
 from cap_policy.runtime.runtime_support import _write_json
 from jev_robot.client import JevError
 from jev_robot.catalog import appearance_reference_table
+from jev_robot.gpt_usage import response_usage, usage_totals
 
 
 DEFAULT_MAX_CALLS = 128
@@ -219,16 +221,17 @@ def provider_status(provider):
                 "supports_images": False, "reasoning_effort": None}
 
 
-def gpt_model_options(*, require_images=True):
+def provider_model_options(provider, *, require_images=True):
     """Return configured per-run choices, filtering images only for visual planning."""
     try:
-        path = agents_config_path("gpt")
+        path = agents_config_path(provider)
         document = tomllib.loads(path.read_text(encoding="utf-8"))
         catalog = read_catalog(path, document) or {}
         models = []
         for entry in catalog.values():
             modalities = entry.get("input_modalities")
-            if require_images and modalities is not None and "image" not in modalities:
+            if require_images and (not document.get("planner", {}).get("supports_images", True)
+                                   or modalities is not None and "image" not in modalities):
                 continue
             models.append({
                 "slug": entry["slug"],
@@ -237,8 +240,8 @@ def gpt_model_options(*, require_images=True):
                 "supported_reasoning_levels": entry.get("supported_reasoning_levels", []),
             })
         try:
-            current = understanding_config("gpt")
-            configured = current.enabled and (current.supports_images or not require_images)
+            current = understanding_config(provider)
+            configured = current.enabled and bool(models)
             selected_model, selected_effort = current.model, current.reasoning_effort
         except (AgentError, JevError, OSError):
             # Keep the selector useful when the key is not configured yet. The
@@ -248,6 +251,9 @@ def gpt_model_options(*, require_images=True):
             selected_model = planner.get("model") or connection.get("model")
             selected_effort = planner.get("reasoning_effort")
             configured = False
+        if models and not any(item["slug"] == selected_model for item in models):
+            selected_model = models[0]["slug"]
+            selected_effort = models[0]["default_reasoning_level"]
         return {"configured": configured,
                 "selected_model": selected_model,
                 "selected_reasoning_effort": selected_effort,
@@ -265,21 +271,30 @@ class TaskInterpreter:
         self.provider = provider
         self.config = config or understanding_config(provider)
         self.config = replace(self.config, web_search_mode="off", timeout_seconds=None)
-        self.client = RelayClient(self.config, transport=transport)
+        self.client = RelayClient(self.config, transport=transport,
+                                  response_observer=self._wire_response)
         self.backend = "injected_transport" if transport is not None else "model_api"
         self.archive = Path(archive) / "understanding"
         self.archive.mkdir(parents=True, exist_ok=True)
         self.emit, self.check_stop = emit, check_stop
         self.max_calls, self.timeout = max_calls, timeout
-        self.calls = self.input_tokens = self.output_tokens = self.requests = 0
-        self.wire_usages = []
+        self.calls = self.requests = 0
+        self.wire_usages = {}
+
+    def _wire_response(self, response):
+        usage = token_usage(response_usage(response))
+        if usage:
+            self.wire_usages[self.calls] = usage
 
     def summary(self):
-        return {"provider": self.provider, "model": self.config.model, "backend": self.backend,
-                "calls": self.calls, "input_tokens": self.input_tokens,
-                "output_tokens": self.output_tokens, "max_calls": self.max_calls,
-                **({"wire_usages": list(self.wire_usages), "api_source": self.config.api_source,
-                    "reasoning_effort": self.config.reasoning_effort} if self.provider == "gpt" else {})}
+        summary = {"provider": self.provider, "model": self.config.model, "backend": self.backend,
+                   "calls": self.calls, "max_calls": self.max_calls}
+        usages = list(self.wire_usages.values())
+        totals = usage_totals(usages)
+        summary.update(totals, wire_usages=usages, api_source=self.config.api_source,
+                       reasoning_effort=self.config.reasoning_effort,
+                       usage_complete=totals["fully_reported_wire_calls"] == self.calls)
+        return summary
 
     def _ask(self, system, state, schema, phase, *, rgb=None, additional_images=None):
         self.check_stop()
@@ -345,10 +360,6 @@ class TaskInterpreter:
                 raise JevError("Credential material in task understanding response was rejected.")
             _write_json(self.archive / f"{prefix}-response.json", response)
             usage = response.get("usage", {})
-            if self.provider == "gpt" and usage:
-                self.wire_usages.append(usage)
-            self.input_tokens += usage.get("input_tokens", usage.get("prompt_tokens", 0)) or 0
-            self.output_tokens += usage.get("output_tokens", usage.get("completion_tokens", 0)) or 0
             result = schema.model_validate_json(response["text"])
         except (ValidationError, KeyError, TypeError, ValueError) as exc:
             raise JevError("Invalid task-understanding JSON; no fallback or motion was used.") from exc

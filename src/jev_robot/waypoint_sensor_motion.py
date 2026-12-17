@@ -12,12 +12,12 @@ from scipy.spatial.transform import Rotation
 from cap_policy.runtime.runtime_support import CONTROL_HZ, _check_stop
 from jev_robot.embodied_motion import (
     DOWN, IK_ORIENTATION_TOLERANCE_RAD, IK_POSITION_TOLERANCE_M, JointMotion, KinematicIK, MujocoDriver,
-    MotionRejected, ROBOSUITE_TCP_OFFSET, ROBOSUITE_TOOL_ROTATION,
+    MotionRejected, ROBOSUITE_TCP_OFFSET, ROBOSUITE_TOOL_ROTATION, RoboLabDriver,
 )
 from jev_robot.waypoint_tactile import MujocoFingerContactSensor
 
 
-def sensor_control_contract(*, preflight_advisory=False):
+def sensor_control_contract():
     from jev_robot.waypoint_control import action_space
 
     contract = {key: value for key, value in action_space().items() if not key.startswith("mujoco_")}
@@ -26,15 +26,11 @@ def sensor_control_contract(*, preflight_advisory=False):
         "project_workspace_bounds_enforced": False,
         "arm_surface_preflight_enforced": False,
         "ik_backend": "fixed_robot_calibration_and_joint_encoders",
-        "cartesian_path_preview": "LIBERO defers ordinary Cartesian path IK to bounded execution blocks. "
-                                  "Supported pushes and closure routes can still use sampled IK before execution. "
-                                  "Not collision proof.",
-        "plan_preflight": "advisory" if preflight_advisory else "enforced",
-        "sliding_closure_arm_preview": ("Report" if preflight_advisory else "Reject")
-            + " new observed RGB-D intrusion into arm links on sampled closing routes. "
-              "Missing depth does not prove clearance.",
-        "palm_descent_check": "Diagnostic only; measured palm overlap does not reject paths or stop motion. "
-                              "No arm-wide or unseen clearance claim.",
+        "ik_acceptance": "Sensor Cartesian samples use bounded IK solutions; pose residuals are diagnostic. Arrival uses measured TCP.",
+        "cartesian_path_preview": "RoboLab mug transfers check encoder-seeded IK and wrist-to-support clearance "
+                                  "through descent. Supported-push fitting may also sample IK.",
+        "plan_preflight": "For measured RoboLab Panda pickups, reject observed finger or palm obstructions "
+                          "in either RGB-D view from entry transit to first close. Unseen space remains unknown.",
         "trajectory_reference": "quintic TCP straight line and SO(3) interpolation, continuous per-tick joint IK",
         "trajectory_reference_ramp_fraction": SensorJointMotion.trajectory_reference_ramp_fraction,
         "scene_change_measurement": "matched RGB-D surface displacement; visible-surface median is not rigid-body pose",
@@ -173,6 +169,10 @@ class SensorJointMotion(JointMotion):
     def robot_tool_geometry(self):
         from cap_policy import PACKAGE_ROOT
 
+        if isinstance(self.driver, RoboLabDriver):
+            return {"source": "robolab_panda_gripper_open_target", "frame": "encoder_reported_tcp", "units": "m",
+                    "jaw_closing_axis_tcp": [0., 1., 0.],
+                    "full_open_inner_pad_gap_m": 2 * self.driver.open_finger_position_m}
         if not self.robosuite_tool:
             return None
         profile = json.loads((PACKAGE_ROOT / "assets/panda_gripper_geometry.json").read_text())
@@ -220,6 +220,8 @@ class SensorJointMotion(JointMotion):
         rotation = Rotation.from_quat(state["eef_quaternion_xyzw"]).as_matrix()
         last_pose = {"position_m": start.tolist(), "quaternion_xyzw": state["eef_quaternion_xyzw"]}
         checked = 0
+        limits = getattr(self.driver.ik, "ranges", None)
+        margin = np.inf
         for index, pose in enumerate(poses):
             basis = np.asarray(pose["position_basis"])[:, pose["position_mask"]]
             delta = basis @ (basis.T @ (np.asarray(pose["position"]) - start))
@@ -233,7 +235,6 @@ class SensorJointMotion(JointMotion):
                 joints, _ = self.driver.ik.solve_ik(target, orientation, seed=joints)
                 checked += 1
                 if not self.driver.ik.last_result["accepted"]:
-                    limits = getattr(self.driver.ik, "ranges", None)
                     nearby = (np.flatnonzero(np.min(np.abs(limits - joints[:, None]), axis=1) < .035).tolist()
                               if limits is not None else [])
                     raise MotionRejected(f"Path preview could not solve IK toward pose {index} "
@@ -241,6 +242,8 @@ class SensorJointMotion(JointMotion):
                         details={**self.driver.ik.last_result, "kind": "cartesian_path_preview", "pose_index": index,
                                  "segment_fraction": fraction, "last_reachable_pose": last_pose,
                                  "joint_limits_nearby": nearby, "physics_advanced": False})
+                if limits is not None:
+                    margin = min(margin, float(np.min(np.abs(limits - joints[:, None]))))
                 last_pose = {"position_m": target.tolist(),
                              "quaternion_xyzw": Rotation.from_matrix(orientation).as_quat().tolist()}
                 if observed_arm_points is not None:
@@ -248,6 +251,8 @@ class SensorJointMotion(JointMotion):
                     pose_indices.append(index)
             start, rotation = start + delta, desired
         result = {"checked_ik_samples": checked, "physics_advanced": False, "collision_checked": False}
+        if np.isfinite(margin):
+            result["minimum_joint_margin_rad"] = margin
         if arm_references and len(observed_arm_points):
             from cap_policy.robotics.kinematics import PandaKinematics
             from jev_robot.waypoint_sensor_arm import PandaArmSurfaceCheck
@@ -268,7 +273,11 @@ class SensorJointMotion(JointMotion):
         start = np.asarray(before["eef_position"])
         rotation = Rotation.from_quat(before["eef_quaternion_xyzw"])
         delta = Rotation.from_matrix(np.asarray(option.orientation) @ rotation.as_matrix().T).as_rotvec()
-        seed = np.asarray(before["joint_positions"])
+        lower, upper = self.driver.ik.ranges.T
+        seed = np.asarray(before["joint_positions"], dtype=float)
+        if seed.shape != lower.shape or not np.isfinite(seed).all():
+            raise MotionRejected("Sensor IK requires seven finite joint encoder values")
+        seed = np.clip(seed, lower, upper)
         trajectory_samples = round(min(option.trajectory_seconds, option.seconds) / self.driver.dt)
         total_samples = round(option.seconds / self.driver.dt)
         if trajectory_samples < 1:
@@ -284,13 +293,15 @@ class SensorJointMotion(JointMotion):
             kwargs = {} if posture_offset is None else {
                 "posture_reference": np.asarray(before["joint_positions"]) + posture_offset * fraction}
             joints, _ = self.driver.ik.solve_ik(point, desired, seed=seed, **kwargs)
-            if not self.driver.ik.last_result["accepted"]:
-                last_position, last_rotation = self.driver.ik.forward(seed)
-                raise MotionRejected("Sensor Cartesian reference is unreachable", details={**self.driver.ik.last_result,
-                    "segment_fraction": fraction, "last_reachable_pose": {"position_m": last_position.tolist(),
-                        "quaternion_xyzw": Rotation.from_matrix(last_rotation).as_quat().tolist()}})
+            joints = np.asarray(joints, dtype=float)
+            if joints.shape != seed.shape or not np.isfinite(joints).all():
+                joints = seed
+            elif np.any(joints < lower - 1e-9) or np.any(joints > upper + 1e-9):
+                joints = seed
+            else:
+                joints = np.clip(joints, lower, upper)
             count = end - len(references)
-            references.extend(seed + (joints - seed) * (index + 1) / count for index in range(count))
+            references.extend(np.clip(np.linspace(seed, joints, count + 1)[1:], lower, upper))
             seed = joints
         references.extend(seed.copy() for _ in range(total_samples - len(references)))
         return references, interval

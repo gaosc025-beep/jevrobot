@@ -72,6 +72,7 @@ class WaypointObservation:
             self.spec = self._robolab_spec(instruction)
         else:
             raise ValueError("Waypoint task adapter is registered only for LIBERO and RoboLab")
+        self.spec_hash = self.spec.fingerprint
         return self.spec.model_dump()
 
     def _libero_spec(self, instruction):
@@ -111,10 +112,18 @@ class WaypointObservation:
                                              source="libero/official_predicate")
             spec.events[reference + ".rising"] = reference
         model = env.sim.model
+        arm = env.robots[0]
+        tool = arm.gripper["right"]
+        self.tool_ids = {model.geom_name2id(name) for name in tool.contact_geoms}
+        self.robot_ids = self.tool_ids | {model.geom_name2id(name) for name in arm.robot_model.contact_geoms}
+        self.finger_ids = [{model.geom_name2id(name) for name in tool.important_geoms[key]}
+                           for key in ("left_fingerpad", "right_fingerpad")]
+        self.geometry_ids = {}
         for name, entity in list(spec.entities.items()):
             if entity.kind != "rigid_body":
                 continue
             obj = env.get_object(name)
+            self.geometry_ids[name] = {model.geom_name2id(geom) for geom in obj.contact_geoms}
             articulation = getattr(obj, "object_properties", {}).get("articulation")
             if articulation:
                 entity.mechanics["native_articulation_properties"] = articulation
@@ -157,8 +166,8 @@ class WaypointObservation:
         parts, offset = [], 0
         for name in names:
             index = model.geom_name2id(name)
-            count = (int(model.mesh_vertnum[model.geom_dataid[index]])
-                     if model.geom_type[index] == mujoco.mjtGeom.mjGEOM_MESH else 8)
+            mesh = model.geom_type[index] == mujoco.mjtGeom.mjGEOM_MESH
+            count = int(model.mesh_vertnum[model.geom_dataid[index]]) if mesh else 8
             body = int(model.geom_bodyid[index])
             body_name, joints = model.body_id2name(body), []
             while body > 0:
@@ -169,7 +178,7 @@ class WaypointObservation:
                     if reference in self.spec.entities:
                         joints.append(reference)
                 body = int(model.body_parentid[body])
-            parts.append({"geom_name": name, "body_name": body_name,
+            parts.append({"geom_name": name, "body_name": body_name, "mesh": bool(mesh),
                           "vertex_range_half_open": [offset, offset + count], "joint_refs": joints})
             offset += count
         return parts
@@ -300,7 +309,11 @@ class WaypointObservation:
         return {"status": "no_unpermitted_contact_at_samples", "samples": count,
                 "scope": "nominal joint path, current fingers and frozen scene; not continuous or dynamic safety"}
 
-    def read(self):
+    def read_monitor(self):
+        """Read every physical fact and event. Collision surfaces are only used at decisions."""
+        return self.read(detailed=False)
+
+    def read(self, *, detailed=True):
         if self.spec is None:
             raise ValueError("Bind TaskSpec before reading waypoint observations")
         if self.adapter.id == "libero":
@@ -316,7 +329,8 @@ class WaypointObservation:
         self.observation_id += 1
         observation = {"episode_id": self.episode_id, "observation_id": self.observation_id,
             "physics_step": step, "sim_seconds": seconds, "monitor_interval_seconds": interval,
-            "task_spec_hash": self.spec.fingerprint, "facts": {}, "frames": {}, "geometry": {},
+            "task_spec_hash": self.spec.fingerprint if detailed else self.spec_hash,
+            "facts": {}, "frames": {}, "geometry": {},
             "events": [], "source": self.spec.source, "safety_violations": []}
 
         def put(reference, value, *, availability="known", details=None):
@@ -347,9 +361,9 @@ class WaypointObservation:
         if not np.isfinite(np.asarray(raw["joint_positions"])).all():
             observation["safety_violations"].append({"kind": "nonfinite_joint_feedback"})
         if self.adapter.id == "libero":
-            self._read_libero(observation, put)
+            self._read_libero(observation, put, detailed)
         else:
-            self._read_robolab(observation, put)
+            self._read_robolab(observation, put, detailed)
         evaluation = self.adapter.evaluate(self.env)
         if self.adapter.id == "libero":
             evaluation = {**evaluation, "terminated": bool(getattr(self.env, "done", False)),
@@ -366,17 +380,12 @@ class WaypointObservation:
         observation["events"] = list(self.ledger.entries)
         return observation
 
-    def _read_libero(self, observation, put):
+    def _read_libero(self, observation, put, detailed):
         from libero.libero.envs.predicates import get_predicate_fn
 
         from jev_robot.hierarchy_geometry import bounds, collision_points
         env, model, data = self.env, self.env.sim.model, self.env.sim.data
         tool = env.robots[0].gripper["right"]
-        tool_ids = {model.geom_name2id(name) for name in tool.contact_geoms}
-        robot_ids = {model.geom_name2id(name) for name in env.robots[0].robot_model.contact_geoms} | tool_ids
-        fingers = [{model.geom_name2id(name) for name in tool.important_geoms[key]}
-                   for key in ("left_fingerpad", "right_fingerpad")]
-        geometry_ids = {}
         for name, state in env.object_states_dict.items():
             value = state.get_geom_state()
             position = np.asarray(value["pos"], float)
@@ -387,6 +396,8 @@ class WaypointObservation:
             put(name + ".orientation", quaternion.tolist())
             for axis, number in zip("xyz", position):
                 put(name + "." + axis + "_m", float(number))
+            if not detailed:
+                continue
             observation["frames"][name] = {"position": position.tolist(), "quaternion_xyzw": quaternion.tolist()}
             if site:
                 index = model.site_name2id(name)
@@ -394,7 +405,6 @@ class WaypointObservation:
                     "parent_id": state.parent_name, "note": "site extent, not a verified interaction point"}
             else:
                 obj = env.get_object(name)
-                geometry_ids[name] = {model.geom_name2id(geom) for geom in obj.contact_geoms}
                 try:
                     points = collision_points(model, data, obj.contact_geoms)
                     low, high = bounds(points)
@@ -407,16 +417,17 @@ class WaypointObservation:
                         **self.geometry_cache[name], "note": "collision surface; not a grasp or container opening"}
                 except ValueError as exc:
                     observation["geometry"][name] = {"availability": "unsupported", "reason": str(exc)}
-        allowed_ids = set().union(*(geometry_ids.get(name, set()) for name in self.allowed_contact))
         contact_pairs = [{int(data.contact[i].geom1), int(data.contact[i].geom2)} for i in range(data.ncon)]
-        for name, ids in geometry_ids.items():
-            left, right = [any(pair & ids and pair & finger for pair in contact_pairs) for finger in fingers]
+        for name, ids in self.geometry_ids.items():
+            left, right = [any(pair & ids and pair & finger for pair in contact_pairs) for finger in self.finger_ids]
             put(name + ".left_contact", left)
             put(name + ".right_contact", right)
             put(name + ".bilateral_contact", left and right)
-            put(name + ".supported", any(pair & ids and not pair & robot_ids for pair in contact_pairs))
+            put(name + ".supported", any(pair & ids and not pair & self.robot_ids for pair in contact_pairs))
         if not self.native_model_safety:
-            observation["safety_violations"].extend(forbidden_contacts(data, robot_ids, tool_ids, allowed_ids, model.geom_id2name))
+            allowed_ids = set().union(*(self.geometry_ids[name] for name in self.allowed_contact))
+            observation["safety_violations"].extend(forbidden_contacts(
+                data, self.robot_ids, self.tool_ids, allowed_ids, model.geom_id2name))
         for entity in self.spec.entities.values():
             if entity.kind == "joint":
                 joint = entity.id.removeprefix("joint:")
@@ -427,6 +438,8 @@ class WaypointObservation:
         for goal in self.spec.goal_tree["children"]:
             put(goal["fact_ref"], bool(get_predicate_fn(goal["predicate"])(
                 *[env.object_states_dict[name] for name in goal["arguments"]])))
+        if not detailed:
+            return
         tcp_value = observation["facts"]["robot.tcp_position"]["value"]
         orientation_value = observation["facts"]["robot.tcp_orientation"]["value"]
         if tcp_value is None or orientation_value is None or np.linalg.norm(orientation_value) == 0:
@@ -437,7 +450,7 @@ class WaypointObservation:
             "collision_vertices_tcp_local_m": ((collision_points(model, data, tool.contact_geoms) - tcp) @ rotation).tolist(),
             "note": "measured current gripper geometry; changes with opening"}
 
-    def _read_robolab(self, observation, put):
+    def _read_robolab(self, observation, put, detailed):
         from jev_robot.robolab_hierarchy import collision_vertices
         for name, entity in self.spec.entities.items():
             if name == "robot":
@@ -451,17 +464,15 @@ class WaypointObservation:
                     value = array(self.world.get_articulation_link_pose(entity.mechanics["articulation"],
                         entity.mechanics["link_name"], env_id=0)).reshape(7)
                     p, q = value[:3], value[3:][[1, 2, 3, 0]]
-                    if entity.mechanics["prim_path"] is None:
-                        raise ValueError("Articulation link has no registered collision prim")
-                    prim = self.env.env.sim.stage.GetPrimAtPath(entity.mechanics["prim_path"])
                 else:
                     p, q = self.world.get_pose(name, is_relative=False, env_id=0)
                     p, q = array(p).reshape(3), array(q).reshape(4)[[1, 2, 3, 0]]
-                    prim = self.world._get_prim(name, env_id=0)
                 put(name + ".position", p.tolist())
                 put(name + ".orientation", q.tolist())
                 for axis, value in zip("xyz", p):
                     put(f"{name}.{axis}_m", float(value))
+                if not detailed:
+                    continue
                 observation["frames"][name] = {"position": p.tolist(), "quaternion_xyzw": q.tolist()}
                 if name in self.world.articulations:
                     observation["geometry"][name] = {"kind": "articulated_group",
@@ -470,6 +481,12 @@ class WaypointObservation:
                         "note": "Use measured links, not a rigid cached collision envelope"}
                     continue
                 if name not in self.geometry_cache:
+                    if entity.kind == "link":
+                        if entity.mechanics["prim_path"] is None:
+                            raise ValueError("Articulation link has no registered collision prim")
+                        prim = self.env.env.sim.stage.GetPrimAtPath(entity.mechanics["prim_path"])
+                    else:
+                        prim = self.world._get_prim(name, env_id=0)
                     points = collision_vertices(prim, p, Rotation.from_quat(q).as_matrix())
                     self.geometry_cache[name] = {"local_collision_vertices_m": points.tolist()}
                 observation["geometry"][name] = self.geometry_cache[name]
@@ -489,6 +506,8 @@ class WaypointObservation:
         terms = self.env.env.termination_manager
         for child in self.spec.goal_tree["children"]:
             put(child["fact_ref"], bool(scalar(terms.get_term(child["native_term"]))))
+        if not detailed:
+            return
         try:
             tcp = np.asarray(observation["facts"]["robot.tcp_position"]["value"])
             rotation = Rotation.from_quat(observation["facts"]["robot.tcp_orientation"]["value"]).as_matrix()

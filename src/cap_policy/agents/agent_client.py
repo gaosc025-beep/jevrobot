@@ -248,6 +248,12 @@ class AgentConfig:
     web_search_mode: str = "off"
     api_source: str | None = None
 
+    @property
+    def via_codex(self):
+        from .codex_profiles import is_chatgpt
+
+        return is_chatgpt(self.api_source)
+
     def secret_values(self) -> tuple[str, ...]:
         """Known credential strings to reject/redact if reflected by a provider."""
         values = {self.api_key} if self.api_key else set()
@@ -281,6 +287,7 @@ def load_config(role="planner", *, path: Path | None = None, codex_dir: Path | N
                 model_selections=None, effort_selections=None,
                 model_overrides=None, effort_overrides=None, api_source=None):
     from cap_policy.agents.gpt_source import resolve_connection
+    from cap_policy.agents.codex_profiles import is_chatgpt
 
     try:
         config_path = Path(path or agents_config_path()).expanduser()
@@ -302,11 +309,14 @@ def load_config(role="planner", *, path: Path | None = None, codex_dir: Path | N
         if inherited:
             codex_config = tomllib.loads((codex/'config.toml').read_text())
             provider = codex_config['model_providers'][codex_config['model_provider']]
-        base = ((os.environ.get('CAP_AGENT_BASE_URL') if source != 'openai' else None)
+        profile = connection['profile'] if source and source.startswith('profile:') else None
+        allow_override = source != 'openai' and not profile and connection.get('allow_base_url_override', True)
+        base = ((os.environ.get('CAP_AGENT_BASE_URL') if allow_override else None)
                 or connection.get('base_url') or provider.get('base_url'))
         def selected_model(name):
             selected = ((model_overrides or {}).get(name)
                         or os.environ.get('CAP_' + name.upper() + '_MODEL')
+                        or (profile.model if is_chatgpt(source) else None)
                         or selections.get(name) or document.get(name, {}).get('model'))
             if not selected and name in MODEL_FALLBACKS:
                 selected = selected_model(MODEL_FALLBACKS[name])
@@ -358,7 +368,7 @@ def load_config(role="planner", *, path: Path | None = None, codex_dir: Path | N
         provider_base = provider.get('base_url')
         same_destination = (inherited and isinstance(base, str) and isinstance(provider_base, str)
                             and base.rstrip('/') == provider_base.rstrip('/'))
-        key = os.environ.get(connection.get('api_key_env', 'CAP_AGENT_API_KEY'), '')
+        key = profile.key if profile else os.environ.get(connection.get('api_key_env', 'CAP_AGENT_API_KEY'), '')
         # Local key files belong to the configured destination, like Codex tokens.
         # A base URL override must supply a separate explicit environment key.
         configured_base = connection.get('base_url')
@@ -379,7 +389,7 @@ def load_config(role="planner", *, path: Path | None = None, codex_dir: Path | N
                 raise AgentError('无法读取 API key 文件，请检查当前提供商目录中的 apikey.txt。') from exc
             if not key or any(character.isspace() for character in key):
                 raise AgentError('API key 文件应只包含一行有效密钥。')
-        headers = {}
+        headers = dict(profile.headers) if profile else {}
         if same_destination:
             headers = provider.get('http_headers', {})
             if (not isinstance(headers, dict)
@@ -418,12 +428,16 @@ def load_config(role="planner", *, path: Path | None = None, codex_dir: Path | N
                            for name, value in file_headers.items())):
                 raise AgentError('中转站静态请求头配置无效。')
             headers.update(file_headers)
-        if (not isinstance(base, str) or not isinstance(model, str) or not model
-                or not isinstance(key, str) or not key):
+        if is_chatgpt(source):
+            # There is no HTTP destination or API key for an account login.
+            base = key = ''
+        elif (not isinstance(base, str) or not isinstance(model, str) or not model
+              or not isinstance(key, str) or not key):
             raise AgentError('模型配置不完整：检查当前提供商的中转站地址、模型和 API key 文件/环境变量。')
-        url = urlsplit(base)
-        if url.scheme not in {'http','https'} or not url.hostname or url.username or url.password or url.query or url.fragment:
-            raise AgentError('中转站 base_url 格式无效。')
+        else:
+            url = urlsplit(base)
+            if url.scheme not in {'http','https'} or not url.hostname or url.username or url.password or url.query or url.fragment:
+                raise AgentError('中转站 base_url 格式无效。')
         if api not in {'responses', 'chat'}:
             raise AgentError('目前支持 responses 或 chat 接口。')
         timeout = role_config.get('timeout_seconds')
@@ -484,6 +498,8 @@ class RelayClient:
     async def list_models(self):
         """Query the configured provider with the same credential boundary as generation."""
         c = self.config
+        if c.via_codex:
+            return [c.model]
         headers = httpx.Headers(c.headers)
         headers['Authorization'] = 'Bearer ' + c.api_key
         try:
@@ -516,7 +532,7 @@ class RelayClient:
         c = self.config
         if output_schema is not None and json_mode:
             raise AgentError('JSON 模式与严格 Schema 模式不能同时启用。')
-        urls = ['data:image/jpeg;base64,'+base64.b64encode(image).decode() for image in images] if c.supports_images else []
+        urls = ['data:image/jpeg;base64,'+base64.b64encode(image).decode() for image in images] if c.supports_images and not c.via_codex else []
         if c.wire_api == 'responses':
             content = [{'type': 'input_text', 'text': user}]
             content += [{'type': 'input_image', 'image_url': url} for url in urls]
@@ -602,8 +618,19 @@ class RelayClient:
                     if details.get('substantive_text_delta'):
                         progress.setdefault('first_text_delta_seconds', elapsed)
 
+            async def dispatch():
+                if not c.via_codex:
+                    return await self._request(endpoint, body)
+                from .codex_cli import complete
+
+                reply = await complete(c, system, user, images if c.supports_images else [], output_schema, json_mode)
+                if self.response_observer:
+                    self.response_observer({'phase': 'json_response', 'transport': 'codex_cli',
+                                            'body': json.dumps(reply, ensure_ascii=False)})
+                return reply
+
             async def idle_bounded_request():
-                job = asyncio.create_task(self._request(endpoint, body))
+                job = asyncio.create_task(dispatch())
                 try:
                     while not job.done():
                         remaining = c.timeout_seconds - (time.monotonic() - last_activity)
@@ -623,7 +650,7 @@ class RelayClient:
                 if self.timeout_mode == 'idle' and c.timeout_seconds is not None:
                     response = await idle_bounded_request()
                 else:
-                    response = await self._request(endpoint, body)
+                    response = await dispatch()
                 diagnostic = {'usage': token_usage(response.get('usage'))}
                 return response
             except asyncio.CancelledError:

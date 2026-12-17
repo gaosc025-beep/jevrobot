@@ -64,8 +64,6 @@ class PandaSelfFilter:
             self.model, mujoco.mjtObj.mjOBJ_JOINT, f"joint{index}")] for index in range(1, 8)]
         self.finger_qpos = [self.model.jnt_qposadr[mujoco.mj_name2id(
             self.model, mujoco.mjtObj.mjOBJ_JOINT, f"finger_joint{index}")] for index in (1, 2)]
-        self.renderer = None
-        self.size = None
         self._renderers = {}
         self.sources = [str(path) for path in sources]
         self._surface_hulls = None
@@ -142,7 +140,7 @@ class PandaSelfFilter:
             renderer = mujoco.Renderer(self.model, height=size[1], width=size[0])
             renderer.enable_depth_rendering()
             self._renderers[size] = renderer
-        self.renderer, self.size = self._renderers[size], size
+        renderer = self._renderers[size]
         pose = calibration.camera_to_world
         self.model.cam_pos[0] = pose[:3, 3]
         self.model.cam_quat[0] = np.roll(Rotation.from_matrix(
@@ -155,8 +153,8 @@ class PandaSelfFilter:
         self.data.qpos[self.arm_qpos] = angles
         self.data.qpos[self.finger_qpos] = fingers
         mujoco.mj_forward(self.model, self.data)
-        self.renderer.update_scene(self.data, camera="calibrated_sensor")
-        depth = self.renderer.render().copy()
+        renderer.update_scene(self.data, camera="calibrated_sensor")
+        depth = renderer.render().copy()
         depth[depth >= .99 * self.model.stat.extent * self.model.vis.map.zfar] = np.nan
         return depth
 
@@ -166,38 +164,10 @@ class PandaSelfFilter:
         return (np.isfinite(measured) & np.isfinite(prediction) & (measured > 0)
                 & (np.abs(measured - prediction) <= self.depth_tolerance_m))
 
-    def occlusion_parts(self, frame, joints, fingers, mask):
-        if self.executor is None:
-            raise ValueError("Robot self-filter is closed")
-        return self.executor.submit(self._occlusion_parts, frame, joints, fingers, mask).result()
-
-    def _occlusion_parts(self, frame, joints, fingers, mask):
-        import mujoco
-
-        depth = self._predicted_depth(frame["calibration"], joints, fingers)
-        occluded = mask & np.isfinite(depth) & (depth < frame["depth_m"] - self.depth_tolerance_m)
-        self.renderer.enable_segmentation_rendering()
-        try:
-            self.renderer.update_scene(self.data, camera="calibrated_sensor")
-            segmentation = self.renderer.render().copy()
-        finally:
-            self.renderer.disable_segmentation_rendering()
-            self.renderer.enable_depth_rendering()
-        geoms = segmentation[..., 0][occluded & (segmentation[..., 1] == mujoco.mjtObj.mjOBJ_GEOM)]
-        identifiers, counts = np.unique(geoms, return_counts=True)
-        parts = {}
-        for identifier, count in zip(identifiers, counts):
-            body = int(self.model.geom_bodyid[identifier])
-            name = mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_BODY, body)
-            parts[name] = parts.get(name, 0) + int(count)
-        return {"occluded_pixels": int(occluded.sum()), "robot_body_pixels": parts,
-            "source": "isolated_robot_CAD_projection_only_not_task_segmentation", "physics_advanced": False}
-
     def _close_renderer(self):
         for renderer in self._renderers.values():
             renderer.close()
         self._renderers.clear()
-        self.renderer, self.size = None, None
 
     def close(self):
         if self.executor is not None:

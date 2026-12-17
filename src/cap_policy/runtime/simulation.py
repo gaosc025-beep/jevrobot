@@ -303,12 +303,20 @@ def _worker_episode(config: dict, run_dir: str, event_queue: Any, stop_event: An
         sensor_waypoint = waypoint_control and program.id.startswith("jev_robot_waypoint_hierarchical_sensors_")
         libero_control = getattr(adapter, "id", None) == "libero"
         unlimited_control = mode == "run" and jev_control and not libero_control
+        vlm_control = False
         policy_motion = None
         if jev_control:
-            from jev_robot.embodied_motion import motion_contract
-            if not waypoint_control:
-                raise ValueError("Jev Robot only runs the Waypoint hierarchy")
-            policy_motion = motion_contract()
+            from jev_robot.vlm_direct import MOTION as VLM_MOTION, PROGRAM_PREFIX as VLM_PROGRAM_PREFIX
+
+            vlm_control = program.id.startswith(VLM_PROGRAM_PREFIX)
+            if waypoint_control:
+                from jev_robot.embodied_motion import motion_contract
+
+                policy_motion = motion_contract()
+            elif vlm_control:
+                policy_motion = VLM_MOTION
+            else:
+                raise ValueError("Unsupported Jev Robot program")
             result["motion_executor"] = policy_motion["method"]
         verification = config.get("verification")
         gate = None
@@ -354,12 +362,12 @@ def _worker_episode(config: dict, run_dir: str, event_queue: Any, stop_event: An
             adapter.reset(env)
             _check_stop(stop_event)
             rng_after_reset = _jsonable(env.rng.bit_generator.state)
-        if (retained is not None or unlimited_control) and not waypoint_control and not libero_control:
+        if (retained is not None or unlimited_control) and not jev_control and not libero_control:
             # Keep non-LIBERO lifecycle behavior; LIBERO uses its benchmark budget.
             env.ignore_done = True
         if libero_control:
             env.ignore_done = False
-        # Jev uses its own joint IK and timed servo, not the legacy OSC move_to.
+        # Jev Robot's policies do not use the legacy move_to primitive.
         if not jev_control and not continuing and (mode == 'run' or config.get('motion_preflight')):
             result['motion_calibration'] = preflight_move_to(
                 adapter, env, env_options['controller_configs'], run_path, event_queue, stop_event,
@@ -380,7 +388,7 @@ def _worker_episode(config: dict, run_dir: str, event_queue: Any, stop_event: An
                   phase='ready', data=result['motion_calibration'])
         from cap_policy.robotics.observation import camera_capabilities, observation_config
         obs_config = observation_config(config.get('observation_config'))
-        if sensor_waypoint:
+        if sensor_waypoint or vlm_control:
             obs_config = {**obs_config, 'wrist_rgb_enabled': True}
         capabilities = camera_capabilities(adapter, env)
         sensor_options = {'observation_config': obs_config, 'camera_capabilities': capabilities,
@@ -388,6 +396,9 @@ def _worker_episode(config: dict, run_dir: str, event_queue: Any, stop_event: An
         _emit(event_queue, 'camera_capabilities', '记录相机能力', phase='initializing',
               data=capabilities)
         primitive_options = adapter.primitive_options()
+        if waypoint_control:
+            # Policy reads and forced snapshots still request the enabled camera.
+            sensor_options['capture_wrist_keyframes'] = config.get('capture_wrist_keyframes', False)
         if sensor_waypoint:
             from jev_robot.waypoint_sensor_views import sensor_camera_options
             camera_min_dimension = getattr(adapter, "waypoint_camera_min_dimension", 1024)
@@ -407,8 +418,8 @@ def _worker_episode(config: dict, run_dir: str, event_queue: Any, stop_event: An
             **sensor_options,
             **primitive_options,
         )
-        # Object placement is reset by the simulator. All movement after reset,
-        # including this settle period, goes through physics and env.step.
+        # Object placement is reset by the simulator; settling advances physics
+        # through the adapter before publishing the initial task observation.
         if continuing:
             robot._gripper = retained['gripper']
             robot._initial_orientation = retained['orientation']
@@ -427,7 +438,7 @@ def _worker_episode(config: dict, run_dir: str, event_queue: Any, stop_event: An
             robot._initial_orientation = checkpoint.orientation.copy()
             if libero_control:
                 env.ignore_done = False
-            elif retained is not None and not waypoint_control:
+            elif retained is not None and not jev_control:
                 env.ignore_done = True
             result['restored_execution_start'] = True
 
@@ -516,8 +527,8 @@ def _worker_episode(config: dict, run_dir: str, event_queue: Any, stop_event: An
                 if program.origin == "jev_robot":
                     from jev_robot.simulation_state import policy_robot
                     facade = policy_robot(robot, adapter, env, program)
-                policy_result = program.execute(facade,
-                                runtime_skills(event_queue=event_queue, evidence_dir=run_path))
+                skills = None if vlm_control else runtime_skills(event_queue=event_queue, evidence_dir=run_path)
+                policy_result = program.execute(facade, skills)
                 if jev_control and (stop_event.is_set() or (run_path / 'jev' / 'cancel').is_file()):
                     raise _StopRequested('用户请求停止')
             evaluation = _evaluate_task(adapter, env, run_path)
@@ -526,15 +537,29 @@ def _worker_episode(config: dict, run_dir: str, event_queue: Any, stop_event: An
                 if program.id.startswith(SENSOR_PROGRAM_PREFIX):
                     record_sensor_evaluation(run_path, evaluation)
             task_success = evaluation["task_success"]
+            if vlm_control:
+                policy_result["independent_task_success"] = task_success
+                _write_json(run_path / "jev" / "report.json", policy_result)
             reason = (
                 "任务程序执行完成，独立评测满足任务目标。"
                 if task_success
                 else "程序执行完成，但独立评测未满足任务目标。"
             )
-            waypoint_stopped = (waypoint_control
-                                and (not isinstance(policy_result, dict) or policy_result.get("status") != "completed"))
-            if waypoint_stopped:
+            policy_stopped = (jev_control and (not isinstance(policy_result, dict)
+                                              or policy_result.get("status") != "completed"))
+            if waypoint_control and policy_stopped:
                 reason = "Waypoint 控制器未完成或已停止；官方任务评分独立保留。"
+            elif vlm_control and policy_stopped:
+                reason = policy_result.get("error") or {
+                    "request_budget": "达到 VLM 请求上限，任务目标未达成。",
+                    "tool_budget": "达到 Codex 工具调用上限。",
+                    "wall_budget": "达到 Codex 运行时限。",
+                    "physics_budget": "达到仿真步数上限，任务目标未达成。",
+                }.get(policy_result.get("reason"), "纯 VLM 控制未完成。")
+            elif vlm_control and not task_success and policy_result.get("reason") == "model_finished":
+                reason = "VLM 声明完成，但官方评测未通过。"
+            if not task_success and evaluation.get("timed_out") and evaluation.get("episode_length_s") is not None:
+                reason = f"达到官方任务的 {evaluation['episode_length_s']:g} 秒仿真时限，任务目标未达成。"
             _emit(
                 event_queue,
                 "verification",
@@ -549,9 +574,9 @@ def _worker_episode(config: dict, run_dir: str, event_queue: Any, stop_event: An
                 },
             )
             result.update(
-                status="succeeded" if task_success and not waypoint_stopped else "failed",
+                status="succeeded" if task_success and not policy_stopped else "failed",
                 task_success=task_success,
-                program_status="stopped" if waypoint_stopped else "completed",
+                program_status="stopped" if policy_stopped else "completed",
                 reason=reason,
             )
             home = (config.get('code_trial') or {}).get('task_finalization')

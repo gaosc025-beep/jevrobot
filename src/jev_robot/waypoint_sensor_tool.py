@@ -6,17 +6,257 @@ from itertools import product
 import json
 from pathlib import Path
 import struct
+from typing import NamedTuple
 
 import numpy as np
-from scipy.ndimage import maximum_filter
-from scipy.spatial import ConvexHull, QhullError, cKDTree
+from scipy.spatial import ConvexHull, QhullError
 from scipy.spatial.transform import Rotation
 
 from cap_policy import PACKAGE_ROOT
 from jev_robot.embodied_motion import ROBOSUITE_TCP_OFFSET
+from jev_robot.waypoint_schema import MIN_ARRIVAL_POSITION_TOLERANCE_M
+from jev_robot.waypoint_sensor_geometry import points_in_bounds
 
-PALM_DESCENT_CONFLICT = "measured_palm_surface_conflict"
 PALM_PAYLOAD_EDGE_M = .012
+
+
+def swept_box_hits(samples, box, delta, margin):
+    low, high = np.asarray(box) + np.array([[-margin], [margin]])
+    moving = np.abs(delta) > 1e-9
+    if len(delta) == 3 and moving.sum() <= 1:
+        return points_in_bounds(samples, low + np.minimum(delta, 0.), high + np.maximum(delta, 0.))
+    enter = (samples[:, moving] - high[moving]) / delta[moving]
+    exit = (samples[:, moving] - low[moving]) / delta[moving]
+    stationary = samples[:, ~moving]
+    inside = ((stationary >= low[~moving]) & (stationary <= high[~moving])).all(axis=1)
+    first = np.minimum(enter, exit).max(axis=1, initial=0.)
+    last = np.maximum(enter, exit).min(axis=1, initial=1.)
+    return inside & (first <= last)
+
+
+def panda_pickup_boxes(jaw_gap):
+    """Outward-rounded RoboLab Panda parts in the grasp TCP frame."""
+    blocks = {}
+    for side, name in ((-1, "finger_minus_y"), (1, "finger_plus_y")):
+        center = side * jaw_gap / 2
+        edges = sorted((center - side * .001, center + side * .027))
+        blocks[name] = ([-.011, edges[0], -.045], [.011, edges[1], .009])
+    blocks["palm"] = ([-.032, -.104, -.130], [.032, .101, -.037])
+    return blocks
+
+
+def panda_pickup_self_mask(cloud, state):
+    """Remove current RoboLab hand and wrist returns only for pickup planning.
+
+    The RoboLab camera has no robot mask. The wrist can be in the *future*
+    swept palm volume when the hand turns. Transform depth into the current
+    TCP and link frames using the Panda mounting and encoders, never the scene.
+    Bounds are rounded outwards from panda_instanceable.usd, in metres.
+    """
+    if not state or any(state.get(k) is None for k in ("eef_position", "eef_quaternion_xyzw", "gripper_positions")):
+        return None
+    tcp = np.asarray(state["eef_position"])
+    nearby = points_in_bounds(cloud, tcp - .54, tcp + .54)
+    local = (cloud[nearby] - tcp) @ Rotation.from_quat(state["eef_quaternion_xyzw"]).as_matrix()
+    gap = np.abs(state["gripper_positions"]).sum()
+    # Keep the gap between the jaws observable.
+    on_robot = np.zeros(len(local), dtype=bool)
+    for low, high in panda_pickup_boxes(gap).values():
+        on_robot |= points_in_bounds(local, np.subtract(low, .002), np.add(high, .002))
+    on_robot |= points_in_bounds(local, [-.047, -.057, -.162], [.047, .091, -.101])  # link 7
+    joints = state.get("joint_positions")
+    if joints is not None and len(joints) == 7:
+        # TCP to flange is 103.4 mm, flange to joint 7 another 107 mm.
+        to_six = Rotation.from_euler("ZX", [np.pi / 4 - joints[6], -np.pi / 2]).as_matrix()
+        six = (local + [0., 0., .2104]) @ to_six + [.088, 0., 0.]
+        on_robot |= points_in_bounds(six, [-.050, -.054, -.046], [.135, .084, .059])
+        five = six @ Rotation.from_euler("ZX", [-joints[5], -np.pi / 2]).as_matrix()
+        on_robot |= points_in_bounds(five, [-.058, -.058, -.262], [.058, .133, .055])
+    nearby[nearby] = on_robot
+    return nearby
+
+
+def panda_hand_overlap(state):
+    """Reject tracks dominated by the moving hand, without masking obstacles or the jaw gap."""
+    origin = np.asarray(state["eef_position"])
+    rotation = Rotation.from_quat(state["eef_quaternion_xyzw"]).as_matrix()
+    gap = float(np.abs(state["gripper_positions"]).sum())
+    boxes = panda_pickup_boxes(gap)
+
+    def on_hand(points):
+        local = (points - origin) @ rotation
+        palm = points_in_bounds(local, *boxes["palm"])
+        fingers = (points_in_bounds(local, *boxes["finger_minus_y"])
+                   | points_in_bounds(local, *boxes["finger_plus_y"]))
+        # The controller uses the visible median. It cannot locate an object
+        # when most of the measured surface belongs to the hand.
+        hit = palm | (fingers & (np.abs(local[:, 1]) > gap / 2))
+        return 2 * np.count_nonzero(hit) > len(points)
+
+    return on_hand
+
+
+def _pickup_sweep(points, start, end, rotation, desired, jaw_gap):
+    if len(points) < 3:
+        return None
+    blocks = panda_pickup_boxes(jaw_gap)
+    turn = Rotation.from_matrix(desired @ rotation.T).as_rotvec()
+    angle = np.linalg.norm(turn)
+    steps = max(1, int(np.ceil(angle / .025)))
+    delta = (end - start) / steps
+    # Cover rotation between midpoint samples, including the far corner of the palm.
+    margin = MIN_ARRIVAL_POSITION_TOLERANCE_M + .175 * angle / (2 * steps)
+    # Cull points outside the swept world bounds before transforming a dense
+    # depth image for every wrist rotation sample. Include the same margin as
+    # the exact local test, also in the corners of the expanded boxes.
+    bounds = np.asarray(list(blocks.values()))
+    centers = bounds.mean(axis=1)
+    radii = (bounds[:, 1] - bounds[:, 0]) / 2 + margin
+    for index in range(steps):
+        basis = Rotation.from_rotvec(turn * ((index + .5) / steps)).as_matrix() @ rotation
+        origin = start + index * delta
+        middle, extent = centers @ basis.T + origin, radii @ np.abs(basis.T)
+        low = (middle - extent).min(axis=0) + np.minimum(delta, 0.) - 1e-9
+        high = (middle + extent).max(axis=0) + np.maximum(delta, 0.) + 1e-9
+        nearby = points[points_in_bounds(points, low, high)]
+        if len(nearby) < 3:
+            continue
+        local = (nearby - origin) @ basis
+        move = delta @ basis
+        for part, box in blocks.items():
+            hit = swept_box_hits(local, box, move, margin)
+            if part == "palm" and hit.any():
+                # The rounded palm is also bounded by |x| + |y| <= 118 mm
+                # in TCP coordinates. Check both diagonals before rejecting.
+                diagonals = np.array([[1., 1.], [1., -1.]])
+                hit[hit] = swept_box_hits(local[hit, :2] @ diagonals, ([-.118] * 2, [.118] * 2),
+                                          move[:2] @ diagonals, np.sqrt(2.) * margin)
+            hits = nearby[hit]
+            if len(hits) >= 3 and len(np.unique(np.floor(hits / .003), axis=0)) >= 3:
+                return {"part": part, "target_tcp_world_m": end.round(4).tolist(),
+                        "surface_world_m": np.median(hits, axis=0).round(4).tolist()}
+    return None
+
+
+class PickupSegment(NamedTuple):
+    pose_index: int
+    start: np.ndarray
+    end: np.ndarray
+    rotation: np.ndarray
+    desired: np.ndarray
+    gap: float
+
+
+def pickup_segments(active, jaw_gap, full_gap):
+    """Resolve partial axes from the previous endpoint up to the first close."""
+    start = np.asarray(active.start_pose["position"])
+    rotation = np.asarray(active.start_pose["orientation"])
+    first = 0
+    for task in active.plan.subtasks:
+        if task.gripper_target == "close":
+            break
+        if task.gripper_target == "open":
+            jaw_gap = full_gap
+            continue
+        if task.end_pose_index is None and not getattr(task, "motion_ref", None):
+            continue
+        last = task.end_pose_index if task.end_pose_index is not None else len(active.poses) - 1
+        for index in range(first, last + 1):
+            pose = active.poses[index]
+            basis = np.asarray(pose["position_basis"])[:, pose["position_mask"]]
+            end = start + basis @ (basis.T @ (pose["position"] - start))
+            desired = np.asarray(pose["orientation"]) if pose["orientation_constrained"] else rotation
+            yield PickupSegment(index, start, end, rotation, desired, jaw_gap)
+            start, rotation = end, desired
+        first = last + 1
+
+
+def pinch_inside_measurement(position, rotation, tool, surface):
+    """Check the pad midpoint against a corrected, free-description wrist measurement."""
+    midpoint = tool.get("contact_pad_midpoint_tcp", [0., 0., 0.])
+    pinch = np.asarray(position) + rotation @ midpoint
+    low, high = np.asarray(surface["geometry"]["bounds"])
+    return bool(np.all((pinch >= low) & (pinch <= high)))
+
+
+def pickup_target(active, spec, geometry):
+    """Resolve the payload at first close. Focus can also include supports and obstacles."""
+    plan = active.plan
+    focus = set(getattr(plan, "focus_entity_ids", ()))
+    if not focus or not geometry:
+        return None
+    segments = list(pickup_segments(active, 0., 0.))
+    position, rotation = ((segments[-1].end, segments[-1].desired) if segments else
+                          (np.asarray(active.start_pose["position"]), np.asarray(active.start_pose["orientation"])))
+    midpoint = spec.tool.get("geometry", {}).get("contact_pad_midpoint_tcp", [0., 0., 0.])
+    pinch = position + rotation @ midpoint
+    candidates = set()
+    for name in focus:
+        if not getattr(getattr(spec, "entities", {}).get(name), "interactive", True):
+            continue
+        surface = geometry.get(name, {})
+        bounds = surface.get("bounds", surface.get("bounds_world_m"))
+        if bounds is not None:
+            low, high = np.asarray(bounds, dtype=float)
+            # A visible top has no measured bottom. The planned opposing
+            # contacts can be up to 18 mm below it, even on a thin depth mask.
+            planes = surface.get("surface_planes", ())
+            if (high[2] - low[2] < .02 and planes and abs(planes[0]["normal_world"][2]) >= .985):
+                low = low.copy()
+                low[2] = high[2] - .02
+            if points_in_bounds(pinch, low - .01, high + .01):
+                candidates.add(name)
+    # Grouped placement goals may include multiple payloads. A nearby object's
+    # bounding box can overlap the intended one, particularly beside a curved toy.
+    linked = {name for goal in getattr(spec, "goal_tree", {}).get("children", ())
+              if goal["id"] in plan.goal_links for name in goal.get("entity_ids", ())}
+    changed = {effect.metric_ref.partition(".")[0] for effect in getattr(plan, "expected_effects", ())
+               if effect.trend != "maintain"}
+    for group in (linked, changed):
+        if candidates & group:
+            candidates &= group
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def _view_conflict(points, segments):
+    """Check the open-hand sweep against measured non-target surfaces."""
+    for index, start, end, rotation, desired, gap in segments:
+        if gap <= 0:
+            continue
+        low, high = np.minimum(start, end) - .18, np.maximum(start, end) + .18
+        nearby = points[points_in_bounds(points, low, high)]
+        if (index == 0 and end[2] > start[2] and np.allclose(start[:2], end[:2], atol=.0001)
+                and np.allclose(rotation, desired)):
+            # An upward recovery must be able to leave a pre-existing overlap.
+            local = (nearby - start) @ rotation
+            already_inside = np.zeros(len(local), bool)
+            for box in panda_pickup_boxes(gap).values():
+                already_inside |= swept_box_hits(local, box, np.zeros(3), MIN_ARRIVAL_POSITION_TOLERANCE_M)
+            nearby = nearby[~already_inside]
+        if conflict := _pickup_sweep(nearby, start, end, rotation, desired, gap):
+            return {**conflict, "pose_index": index}
+    return None
+
+
+def robolab_pickup_conflict(obstacles, segments, *, suggest_transit=False):
+    """Report the first blocked pose, retaining evidence from both cameras."""
+    hits = {camera: hit for camera, points in obstacles.items() if (hit := _view_conflict(points, segments))}
+    if hits:
+        first = min(hits.values(), key=lambda hit: hit["pose_index"])
+        result = {**first, "view_hits": hits}
+        # A descending diagonal to the entry may clip a rim. Only suggest
+        # crossing high if the entire amended path passes both camera checks.
+        entry = segments[0]
+        if (suggest_transit and len(segments) > 1 and first["pose_index"] == 0
+                and entry.start[2] > entry.end[2] + .01
+                and np.linalg.norm(entry.start[:2] - entry.end[:2]) > .01):
+            via = np.array([*entry.end[:2], entry.start[2]]).round(4)
+            revised = [entry._replace(end=via), entry._replace(start=via, rotation=entry.desired), *segments[1:]]
+            if not any(_view_conflict(points, revised) for points in obstacles.values()):
+                result["suggested_transit_before_entry"] = {
+                    "tcp_world_m": via.tolist(),
+                    "quaternion_xyzw": Rotation.from_matrix(entry.desired).as_quat().round(6).tolist()}
+        return result
 
 
 def _binary_stl_vertices(data):
@@ -59,12 +299,6 @@ def _panda_parts():
         return profile["profile"], None, None
 
 
-@lru_cache(maxsize=1)
-def _panda_calibration():
-    profile, hulls, vertices = _panda_parts()
-    return profile, hulls, None if vertices is None else np.array([vertices[0].min(0), vertices[0].max(0)])
-
-
 def _finger_slides(gripper_positions):
     fingers = np.asarray(gripper_positions, dtype=float)
     if fingers.shape != (2,) or not np.isfinite(fingers).all():
@@ -87,7 +321,7 @@ def panda_tool_vertices(profile, gripper_positions):
 def panda_tool_hulls(profile, gripper_positions):
     """Return tool CAD at the measured jaw positions, or None for the coarse fallback."""
     shifts = _finger_slides(gripper_positions)
-    calibrated_profile, hulls, _ = _panda_calibration()
+    calibrated_profile, hulls, _ = _panda_parts()
     if shifts is None or hulls is None or profile != calibrated_profile:
         return None
     parts = []
@@ -112,74 +346,3 @@ def first_swept_tool_sample(samples, delta, hulls, margin):
         hits |= valid & (first <= last)
     indices = np.flatnonzero(hits)
     return int(indices[0]) if len(indices) else None
-
-
-def first_observed_palm_descent(cloud, self_mask, profile, state, poses, *, carried_mask=None,
-                                separate_mask=None):
-    """Find stationary scene points entering the palm during a descending TCP segment."""
-    if cloud is None or self_mask is None or profile is None:
-        return None
-    calibrated_profile, hulls, bounds = _panda_calibration()
-    if hulls is None or profile != calibrated_profile:
-        return None
-    palm = hulls[0]
-    radius = np.linalg.norm(np.abs(bounds).max(axis=0))
-    position = np.asarray(state["eef_position"], dtype=float)
-    rotation = Rotation.from_quat(state["eef_quaternion_xyzw"]).as_matrix()
-    non_robot = None
-    carried_surface = None
-
-    def inside(points, tcp, orientation, inset):
-        local = (points - tcp) @ orientation
-        near = ((local >= bounds[0] + inset) & (local <= bounds[1] - inset)).all(axis=1)
-        indices = np.flatnonzero(near)
-        distance = local[indices] @ palm[:, :3].T + palm[:, 3]
-        return indices[(distance <= -inset).all(axis=1)]
-
-    for index, pose in enumerate(poses):
-        basis = np.asarray(pose["position_basis"])[:, pose["position_mask"]]
-        delta = basis @ (basis.T @ (np.asarray(pose["position"]) - position))
-        end = position + delta
-        desired = np.asarray(pose["orientation"]) if pose["orientation_constrained"] else rotation
-        if delta[2] < -.002:
-            if non_robot is None:
-                # A one-pixel silhouette mismatch is not independent obstacle evidence.
-                non_robot = ~maximum_filter(self_mask, size=3, mode="constant")
-                if carried_mask is not None:
-                    # A carried surface follows the hand, so its old world position is not an obstacle.
-                    carried_pixels = carried_mask if separate_mask is None else carried_mask & ~separate_mask
-                    non_robot &= ~carried_pixels
-                    samples = cloud[carried_pixels]
-                    samples = samples[np.isfinite(samples).all(axis=1)]
-                    if len(samples):
-                        carried_surface = cKDTree(samples)
-            low, high = np.minimum(position, end) - radius, np.maximum(position, end) + radius
-            candidate = non_robot & ((cloud >= low) & (cloud <= high)).all(axis=2)
-            points = cloud[candidate]
-            if carried_surface is not None and len(points):
-                # Tracking can omit thin payload edges. Check their measured distance,
-                # and preserve points assigned to a separately tracked item.
-                distance, _ = carried_surface.query(points, distance_upper_bound=PALM_PAYLOAD_EDGE_M)
-                keep = ~np.isfinite(distance)
-                if separate_mask is not None:
-                    keep |= separate_mask[candidate]
-                points = points[keep]
-            if len(points) >= 8:
-                _, keep = np.unique(np.floor(points / .003).astype(np.int32), axis=0, return_index=True)
-                points = points[keep]
-                # An existing start overlap is not a new obstacle encountered by this descent.
-                points = np.delete(points, inside(points, position, rotation, 0.), axis=0)
-                if len(points) >= 8:
-                    turn = Rotation.from_matrix(desired @ rotation.T).as_rotvec()
-                    samples = int(np.ceil((np.linalg.norm(delta) + radius * np.linalg.norm(turn)) / .006))
-                    for fraction in np.linspace(0., 1., samples + 1)[1:]:
-                        tcp = position + fraction * delta
-                        orientation = Rotation.from_rotvec(fraction * turn).as_matrix() @ rotation
-                        hits = inside(points, tcp, orientation, .002)
-                        if len(hits) >= 8:
-                            return {"kind": PALM_DESCENT_CONFLICT, "pose_index": index,
-                                "segment_fraction": round(float(fraction), 3), "observed_voxels": len(hits),
-                                "surface_world_m": np.median(points[hits], axis=0).round(4).tolist(),
-                                "physics_advanced": False}
-        position, rotation = end, desired
-    return None

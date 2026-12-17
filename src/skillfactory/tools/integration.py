@@ -1,4 +1,4 @@
-"""Connect the shared simulator worker to SAM3."""
+"""Connect the shared simulator worker to SAM3.1 segmentation and tracking."""
 from __future__ import annotations
 
 import time
@@ -14,7 +14,7 @@ from cap_policy.robotics.capabilities import (
 from cap_policy.runtime import simulation
 from cap_policy.runtime.runtime_support import _emit
 from skillfactory.compat import bind
-from skillfactory.tools.sam3 import Sam3Client, validate_description
+from skillfactory.tools.sam31 import Sam31Client, validate_description
 from skillfactory.tools.segmentation import validate_box, validate_rgb
 
 
@@ -28,6 +28,9 @@ def interface_context(**kwargs):
 
 
 class ExternalPolicySkills(PolicySkills):
+    def start_video_tracking(self, rgb, masks):
+        return self._client.start_tracking(rgb, masks)
+
     def segment_object(self, observation, box_xyxy, *, min_score=0.3):
         rgb = validate_rgb(observation['rgb'])
         box = validate_box(box_xyxy, rgb.shape)
@@ -43,21 +46,21 @@ class ExternalPolicySkills(PolicySkills):
     def _segment(self, observation, rgb, prompt, *, min_score, prompt_type):
         call_id, started = uuid.uuid4().hex, time.monotonic()
         metadata = {'call_id': call_id, 'skill': ('segment_object' if prompt_type == 'box'
-                                               else 'segment_object_text'), 'tool': 'sam3',
+                                               else 'segment_object_text'), 'tool': 'sam31',
                     'camera': dict(observation.get('camera', {})),
                     'prompt_type': prompt_type,
                     'instruction': f'box_xyxy={prompt}' if prompt_type == 'box' else prompt,
                     'min_score': min_score, 'step_id': self._step_id}
         metadata['input_box_xyxy' if prompt_type == 'box' else 'input_description'] = prompt
         if self._event_queue is not None:
-            _emit(self._event_queue, 'external_tool_call', 'Calling SAM3', phase='perception',
+            _emit(self._event_queue, 'external_tool_call', 'Calling SAM3.1', phase='perception',
                   data=metadata)
         try:
             method = self._client.segment_box if prompt_type == 'box' else self._client.segment
             result = method(rgb, prompt, min_score=min_score)
         except Exception as exc:
             if self._event_queue is not None:
-                _emit(self._event_queue, 'external_tool_error', 'SAM3 call failed',
+                _emit(self._event_queue, 'external_tool_error', 'SAM3.1 call failed',
                       phase='perception', data={**metadata,
                                                'elapsed_seconds': time.monotonic() - started,
                                                'error': str(exc)[:1000]})
@@ -74,7 +77,7 @@ class ExternalPolicySkills(PolicySkills):
             except OSError as exc:
                 evidence['evidence_error'] = str(exc)[:500]
         if self._event_queue is not None:
-            _emit(self._event_queue, 'skill', 'SAM3 returned instance masks', phase='perception',
+            _emit(self._event_queue, 'skill', 'SAM3.1 returned instance masks', phase='perception',
                   data={**metadata, 'tool': result['model'],
                         'elapsed_seconds': elapsed,
                         'image_size': result['image_size'], 'text': result['text'],
@@ -85,7 +88,7 @@ class ExternalPolicySkills(PolicySkills):
 
     def __init__(self, *, event_queue=None, evidence_dir=None, step_id=None):
         super().__init__(event_queue=event_queue)
-        self._client = Sam3Client()
+        self._client = Sam31Client()
         self._event_queue = event_queue
         self._evidence_dir = evidence_dir
         self._step_id = step_id

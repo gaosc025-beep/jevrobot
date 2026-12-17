@@ -149,6 +149,7 @@ class RoboLabCheckpoint:
             'has_stepped': env._has_stepped, 'sim_step_counter': env._sim_step_counter,
             'common_step_counter': env.common_step_counter,
             'control_ticks': world.control_ticks, 'terminal': world.terminal,
+            'initialization_ticks': world.initialization_ticks,
             'finalization_ticks': getattr(world, 'finalization_ticks', 0),
             'rng': world.rng.bit_generator.state, 'python_rng': random.getstate(),
             'numpy_rng': np.random.get_state(), 'torch_rng': torch.get_rng_state(),
@@ -190,6 +191,7 @@ class RoboLabCheckpoint:
         env._sim_step_counter = saved['sim_step_counter']
         env.common_step_counter = saved['common_step_counter']
         world.control_ticks, world.terminal = saved['control_ticks'], saved['terminal']
+        world.initialization_ticks = saved.get('initialization_ticks', 0)
         world.finalization_ticks = saved.get('finalization_ticks', 0)
         world.rng.bit_generator.state = saved['rng']
         random.setstate(saved['python_rng'])

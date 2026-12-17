@@ -43,7 +43,7 @@ def interface_context(**kwargs):
          'For an elongated object, compare the width across the closing direction with this '
          'opening, not its overall length. Color may identify a tool head while the exposed '
          'graspable shaft has a different color. '
-         'RoboLab official task success and episode time limit are evaluated separately.'},
+         'RoboLab uses official task success conditions with the simulation time limit disabled.'},
         {'name': 'grasp_orientation', 'description':
          'The native differential IK is local and does not automatically choose a different '
          'inverse-kinematics branch at wrist joint limits. Before an open-jaw parallel grasp, '

@@ -24,6 +24,17 @@ def interval(start, end):
     return max(0., (end - start).total_seconds()) if start and end else None
 
 
+def initial_verification(record):
+    requests = record["requests"]
+    return (record["id"] == "wp_0000" and not record.get("activated_at") and requests
+            and all(item.get("phase") == "waypoint_sensor_verifier" for item in requests))
+
+
+def finish_initial_verification(record, request):
+    record.update(command="初始视觉检查", finished_at=request["finished_at"],
+                  status={"succeeded": "observation_only", "cancelled": "cancelled"}.get(request.get("status"), "failed"))
+
+
 def request_context(state):
     return {key: state[key] for key in (
         "step", "observation_id", "enabled_subtasks", "selected_subtask", "channel_errors",
@@ -72,7 +83,7 @@ class WaypointProgress:
         state = data.get("state") or {}
         previous = previous if isinstance(previous, dict) else {}
         state = state if isinstance(state, dict) else {}
-        identifier = (data.get("waypoint_id") or previous.get("id")
+        identifier = (data.get("waypoint_id") or previous.get("id") or state.get("waypoint_id")
                       or (state.get("active_waypoint") or {}).get("id"))
         if kind == "waypoint_activated":
             identifier = data.get("id")
@@ -113,6 +124,11 @@ class WaypointProgress:
                     record["status"] = "planning"
             elif entry.get("status") == "failed":
                 record["failure"] = {"kind": "request_failed", "error": entry.get("error")}
+            if initial_verification(record):
+                record["command"] = "初始视觉检查"
+                if kind == "waypoint_request_finished" and entry.get("finished_at"):
+                    finish_initial_verification(record, entry)
+                    self.current_id = None
         elif kind == "waypoint_gpt_request":
             record["started_at"] = record["started_at"] or stamp
             if record["status"] == "unknown":
@@ -185,8 +201,10 @@ class WaypointProgress:
                           command=(data.get("plan") or {}).get("command"))
             record["started_at"] = record["started_at"] or stamp
         elif kind == "waypoint_jev_state":
-            if isinstance(state.get("active_waypoint"), dict):
-                self.snapshot(state["active_waypoint"], evidence=state.get("execution_evidence"))
+            # Older truth traces stored the replay snapshot in the model state.
+            source = data if "active_waypoint" in data else state
+            if isinstance(source.get("active_waypoint"), dict):
+                self.snapshot(source["active_waypoint"], evidence=source.get("execution_evidence"))
         elif kind == "waypoint_feedback" and data.get("step") is not None:
             execution = data.get("execution") or {}
             summary = {key: data[key] for key in ("step", "selected_subtask") if key in data}
@@ -235,8 +253,18 @@ class WaypointProgress:
             record["execution_evidence"] = evidence
 
     def public(self, *, now=None):
-        records = copy.deepcopy(list(self.records.values()))
+        return copy.deepcopy(self.checkpoint(now=now))
+
+    def checkpoint(self, *, now=None):
+        """For synchronous serialization. Only derived top-level fields are modified."""
+        records = [record.copy() for record in self.records.values()]
         for record in records:
+            if initial_verification(record):
+                last = record["requests"][-1]
+                if last.get("finished_at") and record.get("finished_at") != last["finished_at"]:
+                    finish_initial_verification(record, last)
+                    elapsed = interval(record.get("started_at"), record["finished_at"])
+                    record.update(task_seconds=elapsed, jev_task_seconds=elapsed, gpt_task_seconds=0.)
             elapsed = interval(record.get("started_at"), record.get("finished_at") or now)
             if elapsed is not None or "elapsed_seconds" not in record:
                 record["elapsed_seconds"] = elapsed

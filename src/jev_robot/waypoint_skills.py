@@ -4,23 +4,23 @@ from __future__ import annotations
 import hashlib
 import re
 from pathlib import Path
-from typing import Literal
 
-from jev_robot.waypoint_prompts import PLANNER_SYSTEM, REPLANNER_SYSTEM
+from jev_robot.waypoint_prompts import COMPACT_POSE_RULES, PLANNER_SYSTEM, REPLANNER_SYSTEM
+from jev_robot.waypoint_schema import ARM_SELECTION
+from jev_robot.waypoint_sensor_mug import mug_goals
 from jev_robot.waypoint_sensor_prompts import SENSOR_PLANNER_SYSTEM, SENSOR_REPLANNER_SYSTEM
 from jev_robot.waypoint_task import container_placement_relations
-
-OperationFamily = Literal["turning"]
 
 _SKILL_DIRECTORY = Path(__file__).with_name("skills")
 _TOOL_TURN_TARGET = r"(?:(?:the|your)\s+)?(?:gripper|tcp|wrist|end[ -]effector)\b"
 _TURNING_TASK = re.compile(
-    r"\b(?:rotat(?:e[sd]?|ing|ion)|twist(?:s|ed|ing)?|pivot(?:s|ed|ing)?|flip(?:s|ped|ping)?)\b"
+    r"\b(?:rotat(?:e[sd]?|ing|ion)|twist(?:s|ed|ing)?|pivot(?:s|ed|ing)?|flip(?:s|ped|ping)?|tilt(?:s|ed|ing)?|invert(?:s|ed|ing)?)\b"
     rf"(?!\s+{_TOOL_TURN_TARGET})"
     rf"|\bturn(?:s|ed|ing)?\b(?!\s+(?:(?:on|off)\b|{_TOOL_TURN_TARGET}))"
     r"(?:\s+(?:[\w-]+\s+){0,4}(?:knob|dial|valve|lever|switch)\b(?!\s+(?:on|off)\b)"
     r"|[^,.;]{0,48}\b(?:(?:counter|anti)?clockwise|upside down)\b)"
-    r"|(?:旋转|转动|翻转)(?!\s*(?:夹爪|手腕|末端|TCP))|拧",
+    r"|\b(?:upright|upside[ -]down)\b"
+    r"|(?:旋转|转动|翻转|倒置|倾斜|扶正|正立)(?!\s*(?:夹爪|手腕|末端|TCP))|拧",
     re.IGNORECASE,
 )
 _CONTROL_EFFECT = re.compile(
@@ -35,6 +35,7 @@ _SLIDING_PART = re.compile(
 _HINGED_PART = re.compile(
     r"\b(?:(?:hinged|swing(?:ing)?)[ -](?:door|lid|panel|cover)|(?:door|lid))s?\b"
     r"|铰链[门盖]|(?:炉|柜|烤箱|冰箱)门|翻盖", re.I)
+_OPENING = re.compile(r"\bopen(?:s|ed|ing)?\b|打开|开启|推开|拉开", re.I)
 _CLOSURE_SUBPART = re.compile(r"\b(?:handle|hinge|latch|knob)s?\b|把手|门轴|门闩", re.I)
 _CLOSURE_OUTCOME = re.compile(
     r"\b(?:(?:fully|completely)\s+)?(?:close[sd]?|closing|shut)\b"
@@ -76,12 +77,12 @@ def _matches(cue, *texts):
                for text in texts if isinstance(text, str) for match in cue.finditer(text))
 
 
-def _supports_turning(spec):
+def supports_turning(spec):
     instruction = spec.get("instruction", "")
     instruction = instruction if isinstance(instruction, str) else ""
     if _matches(_TURNING_TASK, instruction):
         return True
-    # A registration hint or paraphrase cannot override the specified operation.
+    # A paraphrase cannot override the specified operation.
     if _TURNING_TASK.search(instruction):
         return False
     goals = tuple(_visual_goals(spec.get("goal_tree")))
@@ -99,7 +100,17 @@ def _supports_turning(spec):
     return False
 
 
-_SKILL_ROUTES = {"turning": _supports_turning}
+def needs_rotation_comparison(spec):
+    if supports_turning(spec):
+        return True
+    for goal in _visual_goals(spec.get("goal_tree")):
+        if not _matches(_OPENING, goal["criterion"]) and not _matches(_CLOSURE_OUTCOME, goal["criterion"]):
+            continue
+        for name in goal.get("entity_ids", []):
+            label = spec["entities"][name].get("mechanics", {}).get("semantic_segmentation_label")
+            if _matches(_HINGED_PART, label) and not _matches(_SLIDING_PART, label, goal["criterion"]):
+                return True
+    return False
 
 
 def _supports_sliding_closure(goal, entities, *, part_pattern=_SLIDING_PART):
@@ -213,6 +224,9 @@ def _goal_skill_ids(state, *, plate_pushing):
                for goal in relative):
             identifiers.append("relative_placing")
     entities = spec.get("entities", {})
+    if (spec.get("tool", {}).get("geometry", {}).get("source") == "robolab_panda_gripper_open_target"
+            and any(goal["id"] in pending for goal in mug_goals(spec).values())):
+        identifiers.append("mug_reorientation")
     # Pickup clearance is relevant as soon as this route is contemplated. A
     # false/unknown opening verdict is not evidence that the barrier is absent.
     if any(obstructed_pickup_targets(goal, entities) and not observed(goal.get("fact_ref"))
@@ -225,13 +239,14 @@ def _goal_skill_ids(state, *, plate_pushing):
     return tuple(identifiers)
 
 
-def load_applicable_skills(state, *, sensor_mode, operation_families=None):
-    """Load grounded guidance; model-reported operation families are hints, not gates."""
+def load_applicable_skills(state, *, sensor_mode):
+    """Select guidance from the task and the measured state."""
     spec = state.get("task_spec")
     if not sensor_mode or not isinstance(spec, dict):
         return []
-    identifiers = [skill_id for skill_id, supports_task in _SKILL_ROUTES.items()
-                   if supports_task(spec)]
+    identifiers = ["turning"] if supports_turning(spec) else []
+    if ARM_SELECTION in spec.get("capabilities", ()):
+        identifiers.insert(0, "bimanual")
     plate_pushing = plate_carry_instruction(spec.get("instruction"))
     if plate_pushing:
         identifiers.append("plate_pushing")
@@ -248,7 +263,7 @@ def load_applicable_skills(state, *, sensor_mode, operation_families=None):
     return selected
 
 
-def build_system_prompt(*, sensor_mode, skills=(), replan=False):
+def build_system_prompt(*, sensor_mode, skills=(), replan=False, compact_output=True):
     base = SENSOR_PLANNER_SYSTEM if sensor_mode else PLANNER_SYSTEM
     if not sensor_mode:
         skills = ()
@@ -262,4 +277,6 @@ def build_system_prompt(*, sensor_mode, skills=(), replan=False):
         base += "\n\n" + "\n\n".join(sections)
     if replan:
         base += "\n" + (SENSOR_REPLANNER_SYSTEM if sensor_mode else REPLANNER_SYSTEM)
+    if compact_output:
+        base += "\n" + COMPACT_POSE_RULES
     return base, [{"id": skill["id"], "sha256": skill["sha256"]} for skill in skills]

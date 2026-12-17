@@ -1,4 +1,4 @@
-"""Independent bounded GPT transport for one local interaction graph per request."""
+"""Independent bounded VLM transport for one local interaction graph per request."""
 from __future__ import annotations
 
 import asyncio
@@ -19,17 +19,21 @@ from cap_policy.agents.agent_client import (
     RelayClient,
 )
 from cap_policy.runtime.display_timing import display_work
-from cap_policy.runtime.runtime_support import _write_json
+from cap_policy.runtime.runtime_support import _write_json, _write_text_atomic
 from jev_robot.client import JevError
 from jev_robot.gpt_usage import response_usage, usage_totals
-from jev_robot.understanding import gpt_model_options, understanding_config
-from jev_robot.waypoint_context import planner_context, without_model_budgets
+from jev_robot.understanding import provider_model_options, understanding_config
+from jev_robot.waypoint_context import planner_context
 from jev_robot.waypoint_control import UnexecutedActionError, stationary_action_claim
+from jev_robot.waypoint_experience import failure_signal
+from jev_robot.waypoint_lessons import learned_skills
 from jev_robot.waypoint_prompts import PROMPT_VERSION
-from jev_robot.waypoint_path_wire import path_stage_prompt, path_stage_schema
+from jev_robot.waypoint_path_wire import path_stage_schema
+from jev_robot.waypoint_pickup_routes import expand_pickup_choice, offer_pickup_routes
+from jev_robot.waypoint_recovery_review import recovery_review
 from jev_robot.waypoint_skills import build_system_prompt, load_applicable_skills
 from jev_robot.waypoint_reply import apply_correction, correction_schema, parse_proposal, read_reply, unwrap_reply
-from jev_robot.waypoint_sensor_wire import sensor_wire_schema, sensor_wire_prompt
+from jev_robot.waypoint_sensor_wire import sensor_wire_schema, truth_wire_schema
 from jev_robot.waypoint_schema import PROTOCOL, output_schema
 from jev_robot.waypoint_task import NATIVE_MODEL_SAFETY, TaskSpec
 
@@ -66,8 +70,8 @@ def _missing_executor_violations(proposed):
     return UnexecutedActionError(action[0], executor=action[1]).violations if action else []
 
 
-def planner_model_options(*, require_images=False):
-    options = gpt_model_options(require_images=require_images)
+def planner_model_options(*, provider="gpt", require_images=False):
+    options = provider_model_options(provider, require_images=require_images)
     selected = next((item for item in options["models"] if item["slug"] == options["selected_model"]), {})
     levels = {item["effort"] for item in selected.get("supported_reasoning_levels", [])}
     if (DEFAULT_REASONING_EFFORT in levels
@@ -76,10 +80,10 @@ def planner_model_options(*, require_images=False):
     return options
 
 
-def planner_config(*, model=None, reasoning_effort=None, require_images=False):
-    config = understanding_config("gpt", model=model, reasoning_effort=reasoning_effort)
+def planner_config(*, provider="gpt", model=None, reasoning_effort=None, require_images=False):
+    config = understanding_config(provider, model=model, reasoning_effort=reasoning_effort)
     if reasoning_effort is None and config.reasoning_effort not in {None, "none", "low", "medium"}:
-        options = gpt_model_options(require_images=require_images)
+        options = provider_model_options(provider, require_images=require_images)
         selected = next((item for item in options["models"] if item["slug"] == config.model), {})
         if DEFAULT_REASONING_EFFORT in {item["effort"] for item in selected.get("supported_reasoning_levels", [])}:
             config = replace(config, reasoning_effort=DEFAULT_REASONING_EFFORT)
@@ -91,7 +95,13 @@ def planner_output_schema(state, *, spec=None):
         spec = TaskSpec.model_validate(state["task_spec"])
     refs = (set(spec.entities) | set(spec.metrics) | set(spec.events) | set(spec.capabilities)
             | set(spec.contact_profiles) | spec.goal_ids()) if spec is not None else None
+    cameras = [view["camera"] for view in state.get("sensor_views", {}).get("views", [])
+               if view.get("camera") in {"fixed", "wrist"}] if spec and "segment_surface" in spec.capabilities else []
+    available = state.get("controller_contract", {}).get("surface_cameras_available", cameras)
     schema = output_schema(evidence_refs=refs, capabilities=spec.capabilities if spec is not None else None,
+                           events=spec.events if spec is not None else None,
+                           surface_cameras=[camera for camera in cameras if camera in available],
+                           wrist_pickup="wrist" in cameras and "wrist" in available,
                            concise=True, native_model_safety=(spec is not None and
                                spec.tool.get("safety_policy") == NATIVE_MODEL_SAFETY))
     if spec is not None:
@@ -126,14 +136,15 @@ def planner_output_schema(state, *, spec=None):
 
 
 class WaypointPlanner:
-    def __init__(self, *, archive, emit, check_stop, max_calls, model=None, reasoning_effort=None,
-                 config=None, transport=None, timeout=120, max_context_bytes=700_000, operation_families=None):
+    def __init__(self, *, archive, emit, check_stop, max_calls, provider="gpt", model=None, reasoning_effort=None,
+                 config=None, transport=None, timeout=120, max_context_bytes=700_000):
         # Retry stalled connections, while allowing an active stream to finish.
         # check_stop still enforces the task deadline across all attempts.
-        self.config = replace(config or planner_config(model=model, reasoning_effort=reasoning_effort),
+        self.provider = provider
+        self.config = replace(config or planner_config(provider=provider, model=model, reasoning_effort=reasoning_effort),
                               timeout_seconds=timeout)
         if not self.config.enabled:
-            raise JevError("Waypoint mode requires an enabled GPT profile")
+            raise JevError("Waypoint mode requires an enabled VLM profile")
         self.client = RelayClient(self.config, transport=transport, response_observer=self._wire_response,
                                   timeout_mode='idle', reuse_connections=transport is None)
         self._loop = None
@@ -148,9 +159,8 @@ class WaypointPlanner:
         self.wire_usages = {}
         self.request_reasons = {}
         self.partial_output = None
-        self.operation_families = None if operation_families is None else tuple(operation_families)
         self.last_loaded_skills = []
-        self.compact_sensor_output = os.getenv("JEV_COMPACT_PLANNER_OUTPUT") == "1"
+        self.compact_output = os.getenv("JEV_COMPACT_PLANNER_OUTPUT", "1") != "0"
         self.previous_proposal = None
 
     def _wire_response(self, response):
@@ -204,7 +214,7 @@ class WaypointPlanner:
         partial["last_saved"] = time.monotonic()
 
     def summary(self):
-        return {"provider": "gpt", "model": self.config.model,
+        return {"provider": self.provider, "model": self.config.model,
             "api_source": self.config.api_source,
             "reasoning_effort": self.config.reasoning_effort, "backend": self.backend,
             "calls": self.calls, "requests": self.requests, "max_calls": self.max_calls,
@@ -216,9 +226,10 @@ class WaypointPlanner:
 
     def plan(self, state, *, revision, replan=False, images=None):
         self.last_loaded_skills = []
+        self.last_pickup = None
         self.check_stop()
         if self.calls >= self.max_calls or self.requests >= self.max_calls:
-            raise JevError("Waypoint GPT request budget exhausted")
+            raise JevError("Waypoint VLM request budget exhausted")
         self.requests += 1
         reason = self.config.redact(str((state.get("feedback") or {}).get("kind", "initial")))
         self.request_reasons[reason] = self.request_reasons.get(reason, 0) + 1
@@ -241,24 +252,27 @@ class WaypointPlanner:
                 and all(value is not None for value in capture[:3])
                 and (not sensor_mode or capture[3]) and isinstance(details, dict)
                 and details.get("stage") == "protocol" and details.get("consecutive_rejections") == 1
-                and without_model_budgets(previous[2]) == without_model_budgets(details.get("proposed"))):
+                and previous[2] == details.get("proposed")):
             base_proposal = previous[2]
             correction = correction_schema(schema, details)
-        if sensor_mode:
-            skills = load_applicable_skills(
-                state, sensor_mode=True, operation_families=self.operation_families)
-        else:
-            skills = ()
+        skills = load_applicable_skills(state, sensor_mode=sensor_mode)
+        policy = state.get("evolution") or {}
+        lessons = learned_skills(state, skills, sensor_mode=sensor_mode)
+        changed = None
+        if sensor_mode and "control_rules" in policy:
+            # Count exposure only if this frame's actual advice differs from the incumbent.
+            control = {**state, "evolution": {**policy, "rules": policy["control_rules"]}}
+            if lessons != learned_skills(control, skills, sensor_mode=True):
+                changed = policy.get("signal")
+        skills.extend(lessons)
+        compact_output = self.compact_output and correction is None
         system, loaded_skills = build_system_prompt(
-            sensor_mode=sensor_mode, skills=skills, replan=replan)
-        compact_output = sensor_mode and self.compact_sensor_output and correction is None
+            sensor_mode=sensor_mode, skills=skills, replan=replan, compact_output=compact_output)
         if correction is not None:
             schema = correction
             system += ("\nFor this reply use the repair envelope in the supplied schema. Replace only its named "
                        "fields in feedback.details.proposed.waypoint. The other fields are retained. "
                        "Ground every correction in the current capture.")
-        elif compact_output:
-            system = sensor_wire_prompt(system)
         self.last_loaded_skills = loaded_skills
         self.client.stream_observer = self._stream_progress if sensor_mode else None
         if images and (not sensor_mode or not self.config.supports_images):
@@ -272,29 +286,40 @@ class WaypointPlanner:
             filename = f"{prefix}-image-{index:02d}.jpg"
             (self.archive / filename).write_bytes(encoded_images[-1])
             image_records.append({"filename": filename, "size_wh": list(image.size)})
-        source = json.dumps(state, ensure_ascii=False, allow_nan=False)
+        source = json.dumps(state, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         compact = planner_context(state)
+        self.wire_usages = {}
+        if compact_output:
+            schema = (sensor_wire_schema(schema, contact_profiles=bool(spec.contact_profiles))
+                      if sensor_mode else truth_wire_schema(schema, contact_profiles=bool(spec and spec.contact_profiles)))
+        routes, review = {}, None
         if sensor_mode and correction is None:
-            compact["controller_contract"] = {**compact.get("controller_contract", {}),
-                "shared_motion_reference": "staged_path compiles stage-owned poses and list order into one "
-                    "shared cursor and after chain. Ordinary pose/path subtasks share the final endpoint."}
+            schema = path_stage_schema(schema)
+            routes = offer_pickup_routes(state, compact, schema)
+            if review := recovery_review(state, routes, skills):
+                compact.setdefault("planning_guidance", {})["recovery_review"] = review
+            if routes:
+                system += ("\nFor an eligible, reachable pickup with a suitable route_id, use status=pickup. "
+                           "Select its ID directly without rewriting poses. It includes approach, guarded close "
+                           "and test lift. Check placement status first.")
         user = json.dumps(compact, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         sizes = {"source_state_bytes": len(source.encode("utf-8")), "input_state_bytes": len(user.encode("utf-8"))}
         sizes["state_reduction_fraction"] = 1. - sizes["input_state_bytes"] / max(1, sizes["source_state_bytes"])
-        self.wire_usages = {}
-        if compact_output:
-            schema = sensor_wire_schema(schema)
-        if sensor_mode and correction is None:
-            schema = path_stage_schema(schema)
-            system = path_stage_prompt(system)
         output_format = ("waypoint_field_repair" if correction else
-                         "compact_stage_paths_v1" if compact_output else
+                         "compact_stage_paths_v3" if sensor_mode and compact_output else
+                         "compact_truth_v2" if compact_output else
                          "stage_paths_v1" if sensor_mode else "canonical")
         sizes.update(planner_output_format=output_format, system_prompt_bytes=len(system.encode("utf-8")),
                      output_schema_bytes=len(json.dumps(schema, separators=(",", ":")).encode("utf-8")),
                      input_image_count=len(image_records), input_jpeg_bytes=sum(map(len, encoded_images)),
                      input_image_pixels=sum(width * height for width, height in
                                             (record["size_wh"] for record in image_records)))
+        if sensor_mode:
+            sizes["pickup_routes_offered"] = len(routes)
+            if review:
+                sizes["recovery_review_signal"] = failure_signal(feedback)
+            if changed:
+                sizes["changed_experience_signal"] = changed
         payload = {"protocol": PROTOCOL, "prompt_version": PROMPT_VERSION, "revision": revision,
             "request": self.requests, "model": self.config.model, "system": system,
             "loaded_skills": loaded_skills,
@@ -304,8 +329,8 @@ class WaypointPlanner:
             raise JevError("Credential material in waypoint input was rejected")
         if len(user.encode()) > self.max_context_bytes:
             raise JevError("Waypoint context exceeds capacity; no safety/current evidence was truncated")
-        _write_json(self.archive / f"{prefix}-source-state.json", state)
-        _write_json(self.archive / f"{prefix}-request.json", payload)
+        _write_text_atomic(self.archive / f"{prefix}-source-state.json", source)
+        _write_json(self.archive / f"{prefix}-request.json", payload, compact=True)
 
         wire_events, timeout_events, wire_retries = [], [], []
         calls_before = self.calls
@@ -320,10 +345,10 @@ class WaypointPlanner:
             if event["status"] == "started":
                 self.check_stop()
                 if self.calls >= self.max_calls:
-                    raise JevError("Waypoint GPT network-call budget exhausted before retry")
+                    raise JevError("Waypoint VLM network-call budget exhausted before retry")
                 # Relay retries and stream recovery share one logical request limit.
                 if self.calls - calls_before >= wire_attempt_limit:
-                    raise JevError(f"Waypoint GPT logical request exhausted {wire_attempt_limit} network attempts")
+                    raise JevError(f"Waypoint VLM logical request exhausted {wire_attempt_limit} network attempts")
                 self.calls += 1
                 wire_active = True
                 if sensor_mode:
@@ -336,7 +361,7 @@ class WaypointPlanner:
                 if sensor_mode:
                     self._save_stream_progress()
             wire_events.append(event)
-            self.emit("waypoint_gpt_request", "GPT local waypoint request", {
+            self.emit("waypoint_gpt_request", "VLM local waypoint request", {
                 "request": self.requests, "call": self.calls, "revision": revision,
                 "reason": reason, "reasoning_effort": self.config.reasoning_effort, **sizes, **event})
 
@@ -344,7 +369,7 @@ class WaypointPlanner:
             event = {**event, "retrying": event["retrying"] and self.calls < self.max_calls
                      and self.calls - calls_before < wire_attempt_limit}
             timeout_events.append(event)
-            self.emit("waypoint_gpt_timeout", "GPT attempt timed out", {
+            self.emit("waypoint_gpt_timeout", "VLM attempt timed out", {
                 "request": self.requests, "call": self.calls, "revision": revision,
                 "timeout_seconds": self.timeout, **event})
 
@@ -424,7 +449,7 @@ class WaypointPlanner:
                 response = asyncio.run(generate())
             text = response.get("text")
             if not isinstance(text, str):
-                raise TypeError("GPT returned no JSON text")
+                raise TypeError("VLM returned no JSON text")
             if any(secret in json.dumps(response) for secret in self.config.secret_values()):
                 raise JevError("Credential material in waypoint response was rejected")
             _write_json(self.archive / f"{prefix}-response.json", response)
@@ -433,6 +458,12 @@ class WaypointPlanner:
             if correction is not None:
                 proposal = apply_correction(reply, correction, base_proposal)
             else:
+                if sensor_mode:
+                    expanded = expand_pickup_choice(reply, routes)
+                    if expanded is not reply:
+                        changes.add("selected_pickup_route")
+                        self.last_pickup = routes[next(iter(reply.values()))["route_id"]]
+                        reply = expanded
                 proposal = unwrap_reply(reply, sensor=sensor_mode)
             answer = parse_proposal(proposal, spec, changes)
             self.previous_proposal = (revision, capture, answer.model_dump())
@@ -473,7 +504,7 @@ class WaypointPlanner:
                 "phase": "bounded_request", "local_request_cancelled": request_cancelled,
                 "upstream_cancellation_confirmed": False, "output_not_activated": True}
             _write_json(self.archive / f"{prefix}-error.json", diagnostics)
-            self.emit("waypoint_gpt_error", "GPT request stopped without activating output", diagnostics)
+            self.emit("waypoint_gpt_error", "VLM request stopped without activating output", diagnostics)
             raise
         except AgentError as exc:
             chain, cause = [], exc
@@ -521,8 +552,8 @@ class WaypointPlanner:
                 "local_request_cancelled": request_cancelled,
                 "upstream_cancellation_confirmed": False, "output_not_activated": status != "succeeded"}
             _write_json(self.archive / f"{prefix}-metrics.json", self.last_metrics)
-            self.emit("waypoint_gpt_metrics", "GPT request metrics, including failed attempts", self.last_metrics)
-        self.emit("waypoint_gpt_answer", "GPT proposed one bounded interaction graph", {
+            self.emit("waypoint_gpt_metrics", "VLM request metrics, including failed attempts", self.last_metrics)
+        self.emit("waypoint_gpt_answer", "VLM proposed one bounded interaction graph", {
             "request": self.requests, "revision": revision, "answer": answer.model_dump(), "usage": usage,
             "metrics": self.last_metrics})
         return answer

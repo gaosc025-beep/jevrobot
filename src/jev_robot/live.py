@@ -6,23 +6,23 @@ import time
 from pathlib import Path
 
 from cap_policy.runtime.service import ACTIVE
-from jev_robot.app import StartRequest, start_waypoint
+from jev_robot.app import StartRequest, check_codex_login, start_waypoint
 from jev_robot.runtime import create_service
 from jev_robot.waypoint_report import effective_report
-from jev_robot.waypoint_schema import DEFAULT_WALL_SECONDS, WORKER_GRACE_SECONDS
 
 
-def run_task(directory: Path, request: StartRequest, *, timeout=None):
+def run_task(directory: Path, request: StartRequest, *, timeout=None, experience_root=None):
     if not request.consent or request.preview:
         raise ValueError("A live task requires explicit API consent and cannot be a preview.")
-    if timeout is None:
-        timeout = DEFAULT_WALL_SECONDS + WORKER_GRACE_SECONDS + 30
-    if timeout <= 0:
+    if timeout is not None and timeout <= 0:
         raise ValueError("Live task timeout must be positive.")
+    request = check_codex_login(request)
     service = create_service(directory)
+    service.experience_root = experience_root
     try:
-        identifier = start_waypoint(service, request)["id"]
-        deadline = time.monotonic() + timeout
+        started = start_waypoint(service, request)
+        identifier = started["id"]
+        deadline = time.monotonic() + (started["wall_timeout_seconds"] + 30 if timeout is None else timeout)
         while (run := service.get_run(identifier))["status"] in ACTIVE:
             if time.monotonic() >= deadline:
                 service.stop(identifier)

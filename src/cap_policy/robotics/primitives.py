@@ -90,6 +90,7 @@ class RobotPrimitives:
         record_frames: bool = True,
         video_writer: Any = None,
         observation_config: dict | None = None,
+        capture_wrist_keyframes: bool = True,
         camera_capabilities: dict | None = None,
         source_run_id: str | None = None,
         sensor_namespace: str = "sensors",
@@ -125,6 +126,7 @@ class RobotPrimitives:
         from cap_policy.robotics.observation import observation_config as normalize_config
         from cap_policy.robotics.observation import wrist_supported
         self._observation_config = normalize_config(observation_config)
+        self._capture_wrist_keyframes = capture_wrist_keyframes
         self._wrist_supported = wrist_supported(camera_capabilities)
         self._source_run_id = source_run_id or run_dir.name
         self._sensor_namespace = sensor_namespace
@@ -447,7 +449,8 @@ class RobotPrimitives:
                 "height": frame.shape[0],
                 "sim_time_s": self.control_steps / CONTROL_HZ,
                 "fps": CONTROL_HZ,
-                "additional_cameras": self._capture_additional_cameras(),
+                "additional_cameras": self._capture_additional_cameras() if (
+                    force or self._capture_wrist_keyframes or self._wrist_step == self.control_steps) else {},
             },
         )
 

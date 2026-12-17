@@ -22,6 +22,7 @@ from jev_robot.waypoint_conditions import (
 )
 from jev_robot.waypoint_prompts import PROMPT_VERSION, gripper_question, motor_question
 from jev_robot.waypoint_schema import (
+    ARM_SELECTION,
     AXES,
     MIN_ARRIVAL_ORIENTATION_TOLERANCE_RAD,
     MIN_ARRIVAL_POSITION_TOLERANCE_M,
@@ -130,10 +131,10 @@ def action_space():
     return {"protocol": "gpt-waypoint-hierarchy-v2", "requests_per_motor_round": {"gpt": 0, "jev": 2},
         "planner_trigger": "initial objective, verified finish, or bounded explicit replan",
         "planner_objective": "one bounded local interaction graph; dependent motion/gripper/wait/verification stages share one GPT plan",
-        "planner_boundary": "fresh planning when new geometry, an outcome-dependent target/decision, invalidated assumptions or schema limits prevent a supported local continuation; per-tick feedback, segment arrival and pending effects alone do not",
-        "planner_efficiency": "bundle every currently supported stage of one interaction into one path and dependent-subtask graph; never split a known stage only to obtain another GPT request",
-        "planner_feedback": "Measurements and declared guards continue during local execution. A test motion can be an initial path segment when the continuation is already grounded; it is not automatically a GPT boundary.",
-        "planner_terminal_actions": "Include the task-required final descent and dependent release when supported by the same geometry; never append release, settling or retreat to tasks that do not require them.",
+        "planner_boundary": "Plan transport from a fresh observation after the pickup lift. Replan when new geometry, an outcome or schema limits change the next action.",
+        "planner_efficiency": "Group supported stages of the same local effect with dependent subtasks.",
+        "planner_feedback": "Measurements and declared guards continue during local execution.",
+        "planner_terminal_actions": "During placement, include the task-required descent and dependent release when the landing is grounded.",
         "shared_motion_reference": "All motor subtasks share one path cursor. Use end_pose_index on each "
             "motor subtask in an ordered after chain for stops at explicit path poses, e.g. before closing "
             "the jaws and before release. Motor done_when=pose_reached checks its stage pose; waypoint "
@@ -221,14 +222,22 @@ def _requires_pose_in_every_branch(condition, completion_test=None):
     return False
 
 
-def validate_answer(answer, spec):
+def validate_answer(answer, spec, *, require_arm=False):
     if not set(answer.evidence_refs) <= evidence_ids(spec):
         raise ValueError("Planner cited unregistered evidence")
-    if answer.observation_request and not set(answer.observation_request.entity_ids) <= spec.entities.keys():
-        raise ValueError("Observation request contains unknown entities")
+    if request := answer.observation_request:
+        if request.query_id == "segment_surface" and request.query_id not in spec.capabilities:
+            raise ValueError("Camera surface measurement is unavailable")
+        if request.query_id == "snapshot" and not set(request.entity_ids) <= spec.entities.keys():
+            raise ValueError("Observation request contains unknown entities")
     if answer.status != "waypoint":
         return
     plan = answer.waypoint
+    if plan.arm is not None and (ARM_SELECTION not in spec.capabilities
+                                 or plan.arm not in spec.tool.get("arm_sides", ())):
+        raise PlanFieldError(["waypoint", "arm"], "Requested arm is unavailable")
+    if require_arm and ARM_SELECTION in spec.capabilities and plan.arm is None:
+        raise PlanFieldError(["waypoint", "arm"], "Choose left or right for this waypoint")
     if not set(plan.goal_links) <= spec.goal_ids():
         raise PlanFieldError(["waypoint", "goal_links"], "Unknown goal reference")
     if not set(plan.focus_entity_ids) <= spec.entities.keys():
@@ -463,8 +472,10 @@ class ActiveWaypoint:
     trajectory_ramp_fraction: float = JOINT_TRAJECTORY_RAMP_FRACTION
     nominal_stage_positions: tuple = ()
     grasp_descent_stages: frozenset[str] = frozenset()
-    palm_descent_advisory: dict | None = None
     fitted_drawer_payload: FittedPayload | None = None
+    pickup_target: str | None = None
+    # Local depth samples bound to this activation only. Never sent to the models.
+    pickup_obstacles: dict[str, np.ndarray] | None = field(default=None, repr=False, compare=False)
 
     @property
     def pose(self):
@@ -479,6 +490,8 @@ class ActiveWaypoint:
             raise ValueError("Trajectory reference ramp fraction must be finite and in (0, 1]")
         plan = answer.waypoint
         motion = plan.motion
+        if plan.arm is not None and fact(observation, "robot.active_arm") != plan.arm:
+            raise PlanFieldError(["waypoint", "arm"], "Activation requires a fresh observation of the requested arm")
         if observation["task_spec_hash"] != spec.fingerprint:
             raise ValueError("TaskSpec changed before activation")
         frame, poses = {}, []
@@ -936,7 +949,7 @@ class ActiveWaypoint:
                 distance = np.linalg.norm(np.asarray(motion["translation_world_m"]) - previous["translation_world_m"])
                 if distance > .01:
                     return {"entity_id": name, "kind": "unexpected_entity_translation", "distance_m": float(distance),
-                            "source": motion.get("source", "rgbd/flow_correspondences")}
+                            "source": motion.get("source", "rgbd/calibrated_surface_correspondences")}
                 continue
             position, orientation = fact(observation, name + ".position"), fact(observation, name + ".orientation")
             if position is not None and before["position"] is not None:
@@ -960,6 +973,8 @@ def physical_fingerprint(plan, resolved_poses=None):
             "subtasks": [{key: value for key, value in task.model_dump().items()
                           if key in {"mode", "axes", "gripper_target", "contact_profile_ref", "end_pose_index"}}
                          for task in plan.subtasks]}
+    if plan.arm is not None:
+        data["arm"] = plan.arm
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
@@ -1169,9 +1184,9 @@ def _reference_hold_axes(active, task, dp, dr, p_tol, r_tol):
     return [axis for index, axis in enumerate(AXES) if eligible[index]]
 
 
-def channels(active, task, spec, observation):
+def channels(active, task, observation):
     if task.mode == "gripper":
-        return {"gripper": gripper_question(task, active, spec, observation)}, {}
+        return {"gripper": gripper_question(task)}, {}
     if task.mode == "wait":
         return {}, {}
     dp, dr = pose_error(observation, active.pose)
@@ -1198,8 +1213,8 @@ def channels(active, task, spec, observation):
         details[axis] = {"error": error, "tolerance": tolerance, "error_class": classification}
         if axis in reference_hold_axes:
             details[axis]["reference_hold"] = True
-        questions[axis] = motor_question(axis, task, active, spec, error, tolerance, classification,
-                                        reference_hold_axes=reference_hold_axes)
+        if classification != "within_tolerance":
+            questions[axis] = motor_question(axis, classification)
     return questions, details
 
 
@@ -1324,9 +1339,11 @@ def assemble_motion(active, task, observation, answers, details):
         gripper = None if selected == "hold" else selected
     elif task.mode != "wait":
         for axis, detail in details.items():
+            if detail["error_class"] == "within_tolerance":
+                continue  # No direction was offered. Leave this component at zero.
             choice = answers[axis]["choice"]
-            expected = {"positive_beyond_tolerance": "positive", "negative_beyond_tolerance": "negative",
-                        "within_tolerance": "hold"}[detail["error_class"]]
+            expected = {"positive_beyond_tolerance": "positive",
+                        "negative_beyond_tolerance": "negative"}[detail["error_class"]]
             if choice not in {"hold", expected}:
                 raise MotorAnswerRejected(f"Jev direction contradicts measured {axis} error; not substituted")
             if choice != "hold":

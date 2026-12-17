@@ -8,6 +8,7 @@ from scipy.spatial.transform import Rotation
 
 from cap_policy.robotics.perception import CameraCalibration
 from jev_robot.waypoint_conditions import fact
+from jev_robot.waypoint_context import model_entity
 from jev_robot.waypoint_control import LOCAL_ORIENTATION_PROGRESS_RAD
 from jev_robot.waypoint_sensor_prompts import rotation_effect_questions
 from jev_robot.waypoint_sensor_views import image_board
@@ -44,7 +45,7 @@ def _capture(observation, inputs, entity_ids):
     return {"snapshot": snapshot, "rgb": rgb, "depth": depth}
 
 
-def begin_rotation_comparison(spec, active, task, observation, inputs, orientation):
+def begin_rotation_comparison(spec, active, task, observation, read_inputs, orientation):
     """Capture only declared, closed-jaw rotational interactions, not open-jaw resets."""
     if task.mode not in {"pose", "rotate"} or fact(observation, "robot.gripper_command") != "closed":
         return None
@@ -65,11 +66,11 @@ def begin_rotation_comparison(spec, active, task, observation, inputs, orientati
         axis = -axis
     references = {name: spec.entities[name].parent_id for name in targets}
     names = set(targets) | {name for name in references.values() if name is not None}
-    return {"before": _capture(observation, inputs, names), "axis_world": axis.tolist(),
+    return {"before": _capture(observation, read_inputs(), names), "axis_world": axis.tolist(),
         "commanded_rotation_delta_rad": delta.tolist(),
         "bilateral_contact_before": fact(observation, "robot.bilateral_contact"),
         "targets": references,
-        "identities": {name: spec.entities[name].model_dump() for name in sorted(names)}}
+        "identities": {name: model_entity(spec.entities[name].model_dump()) for name in sorted(names)}}
 
 
 def rotation_execution_feedback(before, execution, observation):

@@ -6,6 +6,8 @@ import os
 import uuid
 from pathlib import Path
 
+from . import codex_profiles
+
 SOURCES = {'relay': '中转站 API', 'openai': 'OpenAI 官方 API'}
 OPENAI_BASE_URL = 'https://api.openai.com/v1'
 
@@ -13,8 +15,8 @@ OPENAI_BASE_URL = 'https://api.openai.com/v1'
 def _valid_source(value):
     from cap_policy.agents.agent_client import AgentError
 
-    if not isinstance(value, str) or value not in SOURCES:
-        raise AgentError('GPT 来源应为 relay（中转站）或 openai（OpenAI 官方）。')
+    if not isinstance(value, str) or (value not in SOURCES and value not in codex_profiles.choices(cli=True)):
+        raise AgentError('GPT 来源或密钥组不存在，请重新选择。')
     return value
 
 
@@ -63,6 +65,20 @@ def resolve_connection(path, connection, *, override=None):
     source = selected_source(path, connection, override=override)
     if source == 'relay':
         return connection, source
+    if source.startswith(codex_profiles.PREFIX):
+        try:
+            profile = codex_profiles.read_profile(source, cli=True)
+        except ValueError as exc:
+            raise AgentError(str(exc)) from None
+        if codex_profiles.is_chatgpt(source):
+            from .codex_cli import binary
+
+            if not binary():
+                raise AgentError('找不到 Codex CLI，请设置 JEV_CODEX_BIN。')
+            return dict(source='profile', model=profile.model, profile=profile, web_search='off'), source
+        return dict(source='profile', base_url=profile.url, wire_api='responses',
+                    model=profile.model, profile=profile,
+                    web_search=connection.get('web_search', 'off')), source
     official = connection.get('openai', {})
     if not isinstance(official, dict):
         raise AgentError('connection.openai 应为独立的 OpenAI 官方连接配置。')
@@ -110,9 +126,17 @@ def source_status(path=None):
     from cap_policy.agents.agent_client import AgentError, load_config
 
     path = _profile_path(path)
-    source = selected_source(path, _document(path))
+    connection = _document(path)
+    try:
+        source = selected_source(path, connection)
+        error_message = None
+    except AgentError as exc:
+        source, error_message = None, str(exc)
     options = []
-    for identifier, label in SOURCES.items():
+    # Keep existing project-only selections usable without duplicating the
+    # official and relay entries in a codex-switch installation.
+    choices = codex_profiles.choices(cli=True) or SOURCES
+    for identifier, label in choices.items():
         try:
             config = load_config(path=path, api_source=identifier)
             configured = config.enabled
@@ -121,7 +145,9 @@ def source_status(path=None):
             configured, error = False, str(exc)
         options.append({'id': identifier, 'label': label,
                         'configured': configured, 'error': error})
-    return {'source': source, 'locked': 'CAP_GPT_SOURCE' in os.environ, 'options': options}
+    return {'source': source, 'locked': 'CAP_GPT_SOURCE' in os.environ, 'options': options,
+            **({'legacy_label': SOURCES[source]} if source in SOURCES and source not in choices else {}),
+            **({'error': error_message} if error_message else {})}
 
 
 def set_source(source, path=None):

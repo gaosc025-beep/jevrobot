@@ -1,8 +1,10 @@
 .artifacts/
+/.vscode/
 runs/
 output/
 outputs/
 .venv*/
+/.venv-robodojo
 venv/
 __pycache__/
 *.py[cod]
@@ -25,13 +27,17 @@ auth.json
 *.p12
 *.pfx
 /config/gpt/gpt-source.json
-/config/gpt/agents.local.toml
-/config/gpt/models.local.json
-/config/gpt/agent-models.json
-/config/gpt/agent-efforts.json
+/config/*/agents.local.toml
+/config/*/models.local.json
+/config/*/agent-models.json
+/config/*/agent-efforts.json
 /config/observation.json
 
 /benchmarks/local/
+/papers/
+/*.pdf
+/imgsource/
 /external_tools/source/
 /external_tools/SAM3
+/external_tools/SAM3.1
 /src/jev_robot/static/history-frames/

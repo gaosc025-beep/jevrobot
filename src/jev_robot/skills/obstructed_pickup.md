@@ -6,4 +6,4 @@
 - Encode horizontal extraction and vertical lift as separate Cartesian stages with distinct `end_pose_index` values and an `after` dependency. Verify grasp and upward clearance before lifting; reacquire failed grasps rather than transporting empty jaws.
 - After extraction, preserve measured TCP XY and orientation, using `axes=[z]` for vertical lifting. Use `pickup_lift_guard` feedback to revise blocked paths rather than repeat them.
 - For over-drawer transfers, use the measured minimum TCP crossing height and allow for endpoint tolerance before moving horizontally.
-- Plan through final placement and release. Once obstacles are cleared, minimize carry height, align the entire payload and fingers over the landing region, and descend directly without unnecessary hovering.
+- End pickup at the lift. After observing the payload clear of its support, plan the carry and landing at the lowest clear height.

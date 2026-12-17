@@ -13,6 +13,7 @@ from cap_policy.robotics.observation import CameraSensorError
 from cap_policy.robotics.perception import CameraCalibration
 from cap_policy.runtime.media import DISPLAY_JPEG_QUALITY
 from cap_policy.runtime.runtime_support import _write_json
+from jev_robot.waypoint_context import pickup_surface_measurement
 
 OBSERVATION_FILE = re.compile(r"wp_\d{4,}-v\d{4,}(?:-(?:before|after))?-observation\.(jpg|json)")
 MASK_COLORS = (
@@ -23,6 +24,18 @@ MASK_COLORS = (
     (206, 184, 73),
     (106, 213, 207),
 )
+
+
+def pickup_display_camera(plan, state, *, target=None):
+    if not any(task.gripper_target == "close" for task in plan.subtasks):
+        return None
+    if surface := pickup_surface_measurement(plan, state, payload=target):
+        return surface["measurement_camera"]
+    geometry = state["observation"].get("geometry", {})
+    moved = {effect.metric_ref.partition(".")[0] for effect in plan.expected_effects if effect.trend != "maintain"}
+    focused = ({target} if target else set(plan.focus_entity_ids)).intersection(geometry)
+    cameras = {geometry[name].get("measurement_camera") for name in (focused & moved or focused)}
+    return cameras.pop() if len(cameras) == 1 else None
 
 
 def _mask_boundary(mask):
@@ -80,6 +93,7 @@ def archive_observation(
     rgb=None,
     markers=(),
     mask_overlays=(),
+    camera=None,
     reason=None,
 ):
     """Save an observation image, optional pure-graphic masks, and markers."""
@@ -117,6 +131,8 @@ def archive_observation(
         Image.fromarray(rendered).save(temporary, format="JPEG", quality=DISPLAY_JPEG_QUALITY, subsampling=0)
         temporary.replace(directory / filename)
         record.update(image_filename=filename, image_size=[width, height])
+        if camera is not None:
+            record["camera"] = camera
         if mask_count or skipped_masks:
             record["visual_overlay"] = {
                 "mask_count": mask_count,
@@ -157,20 +173,22 @@ def observation_records(directory):
     return records
 
 
-def capture_legacy_observation(robot, active, observation, directory, *, capture_phase="before"):
+def capture_legacy_observation(robot, active, observation, directory, *, capture_phase="before", camera=None,
+                               reference_version=0):
     """Project v2 world-frame targets with the calibration of its local capture."""
     parameters = {
         "waypoint_id": active.id,
         "frame_id": observation["observation_id"],
         "instruction": active.plan.command,
         "capture_phase": capture_phase,
+        "reference_version": reference_version,
     }
     reader = getattr(robot, "read_camera", None)
     visual_reader = getattr(robot, "waypoint_visual_capture", None)
     visual_capture = None
     if callable(visual_reader):
         try:
-            visual_capture = visual_reader()
+            visual_capture = visual_reader(camera) if camera else visual_reader()
         except (CameraSensorError, ValueError, OSError, RuntimeError):
             visual_capture = None
     visual_frame = None if not isinstance(visual_capture, dict) else visual_capture.get("frame")
@@ -181,8 +199,11 @@ def capture_legacy_observation(robot, active, observation, directory, *, capture
         mask_overlays = [mask_overlays]
     elif mask_overlays is None:
         mask_overlays = ()
-    if isinstance(visual_frame, dict) and len(mask_overlays):
+    if isinstance(visual_frame, dict):
         frame = visual_frame
+        parameters["camera"] = visual_capture.get("camera")
+    elif camera == "wrist":
+        return archive_observation(directory, **parameters, reason="腕部相机画面不可用。")
     elif reader is None:
         return archive_observation(directory, **parameters, reason="该记录没有可用的观察相机。")
     else:

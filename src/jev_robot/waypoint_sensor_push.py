@@ -17,7 +17,7 @@ from jev_robot.waypoint_sensor_placement import (
     _motion_reference,
     _samples,
 )
-from jev_robot.waypoint_sensor_tool import PALM_DESCENT_CONFLICT, panda_tool_vertices
+from jev_robot.waypoint_sensor_tool import panda_tool_vertices
 
 PUSH_LOOKAHEAD_UNRESOLVED = "supported_push_lookahead_unresolved"
 PUSH_HEIGHT_UNRESOLVED = "supported_push_height_unresolved"
@@ -379,8 +379,6 @@ class SupportedPush:
                     result = preview(path)
                 except MotionRejected as exc:
                     details = exc.details
-                    if details and details.get("kind") == PALM_DESCENT_CONFLICT and details.get("pose_index") < low_index:
-                        raise
                     continue
                 if result is None:
                     return None  # This adapter does not provide numeric previews.
@@ -397,9 +395,9 @@ class SupportedPush:
                     if rotation is not r:
                         item["orientation"] = {"mode": "target", "quaternion_xyzw": Rotation.from_matrix(rotation).as_quat().tolist()}
                 return (PlannerAnswer.model_validate(data), cls(geometry, low_index, direction, limit, free_travel,
-                    start, float(height - low + geometry.floor_margin), bypass), result)
+                    start, float(height - low + geometry.floor_margin), bypass))
         if details and reason == PUSH_HEIGHT_UNRESOLVED:
-            raise MotionRejected("No low supported push height passed the measured palm and IK preview", details=details)
+            raise MotionRejected("No low supported push height passed the IK preview", details=details)
         message = ("This supported push leaves no sampled inward continuation from its projected endpoint. "
                    "Keep the object aligned with the measured landing strip and change the approach, or choose a verified carry."
                    if reason == PUSH_LOOKAHEAD_UNRESOLVED else

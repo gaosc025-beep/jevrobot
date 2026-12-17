@@ -35,7 +35,7 @@ def isaac_worker(config, run_dir, event_queue, stop_event, *, python, headless=T
     directory = Path(run_dir)
     directory.mkdir(parents=True, exist_ok=True)
     try:
-        socket_directory = tempfile.TemporaryDirectory(prefix='m3-isaac-')
+        socket_directory = tempfile.TemporaryDirectory(prefix='jev-isaac-')
         socket_dir = socket_directory.name
         address = str(Path(socket_dir) / 'worker.sock')
         auth = os.urandom(32)
@@ -50,10 +50,8 @@ def isaac_worker(config, run_dir, event_queue, stop_event, *, python, headless=T
 
         threading.Thread(target=accept, daemon=True).start()
         env = dict(os.environ)
-        env['PYTHONPATH'] = os.pathsep.join([
-            str(PACKAGE_ROOT.parent), *(str(path) for path in python_paths),
-            env.get('PYTHONPATH', ''),
-        ])
+        # The workbench and Isaac use different Python environments.
+        env['PYTHONPATH'] = os.pathsep.join(map(str, (PACKAGE_ROOT.parent, *python_paths)))
         env['OMNI_KIT_ACCEPT_EULA'] = 'YES'
         with (directory / 'isaac-worker.log').open('wb') as log:
             process = subprocess.Popen(

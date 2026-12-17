@@ -17,13 +17,14 @@ from jev_robot.waypoint_schema import (
     condition_nodes,
 )
 from jev_robot.waypoint_sensor_geometry import samples_over_observed_patch
-from jev_robot.waypoint_sensor_tool import first_swept_tool_sample, panda_tool_hulls, panda_tool_vertices
+from jev_robot.waypoint_sensor_tool import first_swept_tool_sample, panda_tool_hulls, panda_tool_vertices, swept_box_hits
 from jev_robot.waypoint_task import NATIVE_MODEL_SAFETY, container_placement_relations
 
 REFERENCE_DRIFT_M = .05
 REFERENCE_ROTATION_RAD = .15
 MEASUREMENT_TOLERANCE_M = .004
 TRANSFER_MARGIN_M = .002
+MIN_DIRECT_RELEASE_SPAN_M = 4 * MIN_ARRIVAL_POSITION_TOLERANCE_M
 DRAWER_DESCENT_MARGIN_M = TRANSFER_MARGIN_M
 RELATIVE_PLACEMENT_MARGIN_M = TRANSFER_MARGIN_M
 RELATIVE_PLACEMENT_CONFLICT = "measured_relative_placement_conflict"
@@ -130,6 +131,89 @@ def _affected_entities(plan, spec):
     return affected
 
 
+def sorting_relations(goals, relations):
+    """Independent, current inside goals sharing one destination."""
+    placements = tuple(relations)
+    if (len(goals) < 2 or len(placements) != len(goals)
+            or {item.goal_id for item in placements} != {goal["id"] for goal in goals}
+            or len({item.container for item in placements}) != 1
+            or any(goal.get("after") or goal.get("temporal", "current") != "current" for goal in goals)):
+        return ()
+    return placements
+
+
+def sorting_protections(placements, observation):
+    """Protect likely deposits without changing visual verdicts or claiming task completion."""
+    placements = tuple(placements)
+    if not placements:
+        return {}
+    container = placements[0].container
+    points = _samples(observation, container)
+    box = _bounds(_geometry(observation, container).get("bounds_world_m"))
+    hull = _payload_hull(points[:, :2]) if points is not None else None
+    margin = 2 * MEASUREMENT_TOLERANCE_M
+    protected = {}
+    for item in placements:
+        name = item.payload
+        if fact(observation, name + ".motion_coupled") is True:
+            continue
+        if fact(observation, item.completion_ref) is True:
+            protected[name] = "current_positive_verdict"
+            continue
+        # A tilted item may expose most of its upper face beyond the rim. Require
+        # both a central span inside the measured footprint and a lower part in it.
+        body = _samples(observation, name)
+        bounds = _bounds(_geometry(observation, name).get("bounds_world_m"))
+        opening = _bounds(_geometry(observation, item.region).get("bounds_world_m"))
+        if (hull is None or box is None or bounds is None or opening is None or body is None
+                or len(body) < 12 or opening[1, 2] < box[1, 2] - margin):
+            continue
+        center = bounds.mean(axis=0)
+        if np.max(hull[:, :2] @ center[:2] + hull[:, 2]) > -margin:
+            continue
+        inside = (body[:, :2] @ hull[:, :2].T + hull[:, 2]).max(axis=1) < -margin
+        below_rim = (body[:, 2] < box[1, 2] - margin) & (body[:, 2] >= box[0, 2] - margin)
+        over_opening = ((body[:, :2] >= opening[0, :2] - margin)
+                        & (body[:, :2] <= opening[1, :2] + margin)).all(axis=1)
+        if np.count_nonzero(inside & below_rim & over_opening) >= len(body) / 6:
+            protected[name] = "visible_span_center_inside_and_lower_surface_below_rim"
+    return protected
+
+
+def sorting_inventory_hint(goals, relations, observation, *, protected=None):
+    """Redirect a completed visual sorting checklist to the rest of the workspace."""
+    evaluation = observation["evaluation"]
+    placements = sorting_relations(goals, relations)
+    if (evaluation.get("official_evaluator_access") != "task_success_boolean_only"
+            or evaluation.get("task_success") is not False or not placements):
+        return None
+    if protected is None:
+        protected = sorting_protections(placements, observation)
+    if any(item.payload not in protected for item in placements):
+        return None
+    return {"destination": placements[0].container,
+            "visually_placed": {item.goal_id: item.payload for item in placements
+                                if fact(observation, item.completion_ref) is True},
+            "next_objective": "Finish any carry first. Check visible items outside the destination against the "
+                              "instruction. Use the root goal for overlooked matches. Inspect a hidden area only "
+                              "if no matching item is already grounded."}
+
+
+def validate_deposited_payloads(plan, spec, observation, relations):
+    """Reject a push or pickup, but allow viewing and using deposits as route references."""
+    relations = tuple(relations)
+    protected = sorting_protections(relations, observation)
+    affected = _affected_entities(plan, spec)
+    closes_jaws = any(task.gripper_target == "close" for task in plan.subtasks)
+    for relation in relations:
+        targeted_pickup = closes_jaws and relation.goal_id in plan.goal_links
+        if relation.payload in protected and (relation.payload in affected or targeted_pickup):
+            reason = (f"already satisfies {relation.goal_id}" if fact(observation, relation.completion_ref) is True
+                      else "has its measured center over the container and lower surface inside")
+            raise ValueError(f"{relation.payload} {reason} in the current RGB-D views. "
+                             "Leave it in place and look for another item outside the destination.")
+
+
 def validate_placement_handoff(plan, spec, observation, placement_observations):
     """Keep dependent closure and blind payload corrections on the right side of verification."""
     from jev_robot.waypoint_skills import closure_goals
@@ -197,14 +281,29 @@ def _bounds(value):
     return None
 
 
+def visible_placement_gap(surfaces, relation):
+    """XY separation from both the container and opening in the current RGB-D capture."""
+    bounds = [_bounds(surfaces.get(name, {}).get("bounds"))
+              for name in (relation.payload, relation.container, relation.region)]
+    if any(box is None for box in bounds):
+        return None
+    payload, container, opening = bounds
+    low = np.minimum(container[0, :2], opening[0, :2])
+    high = np.maximum(container[1, :2], opening[1, :2])
+    return max(0., float(np.maximum(low - payload[1, :2], payload[0, :2] - high).max()))
+
+
 class PlacementCenters:
-    """XY planning references from visible opening and payload footprints in this episode."""
+    """Placement footprints and closed-grasp crossing heights from this episode's RGB-D."""
 
     def __init__(self, relations, observation):
         self.relations = tuple(relations)
         self.episode = observation["episode_id"]
         self.initial = {}
+        self.pregrasp_outlines = {}
+        self.grasp_reach = {}
         for relation in self.relations:
+            self.pregrasp_outlines[relation.payload] = _samples(observation, relation.payload)
             for name in (relation.payload, relation.region, relation.container):
                 shape = _geometry(observation, name)
                 self.initial[name] = _bounds(shape.get("bounds_world_m")), _motion_reference(observation, name)
@@ -216,6 +315,54 @@ class PlacementCenters:
                 and before[2] is not None and now[2] is not None
                 and np.linalg.norm(before[1] - now[1]) <= MEASUREMENT_TOLERANCE_M
                 and Rotation.from_matrix(now[2] @ before[2].T).magnitude() <= REFERENCE_ROTATION_RAD)
+
+    def record_gripper(self, command, plan, before, after):
+        if command == "open":
+            self.grasp_reach.clear()
+            return
+        if (command != "close" or after["robot"]["tool"].get("geometry", {}).get("source")
+                != "robolab_panda_gripper_open_target"
+                or before["episode_id"] != self.episode or after["episode_id"] != self.episode
+                or fact(after, "robot.gripper_command") != "closed"):
+            return
+        matches = {r.payload for r in self.relations if r.goal_id in plan.goal_links}
+        if len(matches) != 1:
+            return
+        name, = matches
+        tcp = fact(after, "robot.tcp_position")
+        points = _samples(before, name)
+        if tcp is None or points is None:
+            return
+        initial = self.pregrasp_outlines[name]
+        if initial is not None and self._stationary(name, before):
+            points = np.vstack((points, initial))
+        # An elongated body pinched near either end can pivot below the pads.
+        # Keep its observed lever arm through the grasp even if the far end disappears.
+        offsets = points - tcp
+        _, lengths, axes = np.linalg.svd(points - points.mean(axis=0), full_matrices=False)
+        along = offsets @ axes[0]
+        low, high = np.percentile(along, [2, 98])
+        end_grasp = lengths[0] > 2 * lengths[1] and min(-low, high) < .25 * (high - low)
+        reach = np.linalg.norm(offsets, axis=1).max() if end_grasp else max(0., -offsets[:, 2].min())
+        self.grasp_reach[name] = max(self.grasp_reach.get(name, 0.), float(reach))
+
+    def rim_clearance(self, relation, observation):
+        if (relation.payload not in self.grasp_reach or observation["episode_id"] != self.episode
+                or fact(observation, "robot.gripper_command") != "closed"):
+            return None
+        rim = _bounds(_geometry(observation, relation.container).get("bounds_world_m"))
+        opening = _bounds(_geometry(observation, relation.region).get("bounds_world_m"))
+        tcp = fact(observation, "robot.tcp_position")
+        if rim is None or opening is None or tcp is None:
+            return None
+        reach = self.grasp_reach[relation.payload]
+        bottom = fact(observation, relation.payload + ".visible_min_z_m")
+        if bottom is not None:
+            reach = max(reach, tcp[2] - bottom)
+        lip = max(rim[1, 2], opening[1, 2])
+        minimum = lip + reach + MEASUREMENT_TOLERANCE_M + MIN_ARRIVAL_POSITION_TOLERANCE_M
+        return {"rim_z_m": float(lip), "payload_reach_below_tcp_m": reach,
+                "minimum_crossing_tcp_z_m": float(np.ceil(minimum * 1000.) / 1000.)}
 
     def hints(self, observation):
         if observation["episode_id"] != self.episode:
@@ -239,10 +386,18 @@ class PlacementCenters:
             original, _ = self.initial[name]
             if original is not None:
                 width = np.maximum(width, np.ptp(original[:, :2], axis=0))
+            inset = width / 2 + TRANSFER_MARGIN_M
+            low, high = opening[0, :2] + inset, opening[1, :2] - inset
+            span = high - low
             hint = {"goal_id": relation.goal_id, "opening_id": region,
                     "opening_center_xy_m": center, "payload_id": name}
-            # Existing contents can receive a drop, so they do not constrain the XY target.
-            if np.all(width + 2 * TRANSFER_MARGIN_M <= np.ptp(opening[:, :2], axis=0)):
+            if clearance := self.rim_clearance(relation, observation):
+                hint["over_rim_transfer"] = clearance
+            if np.all(span >= MIN_DIRECT_RELEASE_SPAN_M):
+                # Bounds suggest candidate positions, not free space for the hand or payload.
+                hint["placement_mode"] = "direct_release"
+                hint["payload_center_xy_candidate_bounds_m"] = np.array([low, high]).round(5).tolist()
+            elif np.all(span >= 0):
                 hint["payload_center_xy_candidate_m"] = center
             else:
                 hint["footprint_fit_unresolved"] = True
@@ -274,15 +429,7 @@ def _over_measured_floor(points, plane):
 
 def _first_swept_sample(samples, box, delta, margin=TRANSFER_MARGIN_M):
     """Intersect observed points with a translating envelope over t in [0, 1]."""
-    low, high = box + np.array([[-margin], [margin]])
-    moving = np.abs(delta) > 1e-9
-    enter = (samples[:, moving] - high[moving]) / delta[moving]
-    exit = (samples[:, moving] - low[moving]) / delta[moving]
-    stationary = samples[:, ~moving]
-    inside = ((stationary >= low[~moving]) & (stationary <= high[~moving])).all(axis=1)
-    first = np.minimum(enter, exit).max(axis=1, initial=0.)
-    last = np.maximum(enter, exit).min(axis=1, initial=1.)
-    hit = np.flatnonzero(inside & (first <= last))
+    hit = np.flatnonzero(swept_box_hits(samples, box, delta, margin))
     return None if not len(hit) else int(hit[0])
 
 
@@ -938,6 +1085,8 @@ class ContainerPlacementGuard:
     deposit_opening: tuple | None = None
     deposit_handoff_body: np.ndarray | None = None
     fitted_descent: FittedDescent | None = None
+    crossing_clearance: dict | None = None
+    crossing_bounds: np.ndarray | None = None
 
     @classmethod
     def bind(cls, spec, plan, observation):
@@ -959,6 +1108,44 @@ class ContainerPlacementGuard:
         if guard.region_fixed_to_container and len(plan.goal_links) == 1:
             guard._record_landing_surface(observation)
         return guard
+
+    def bind_rim_clearance(self, active, observation, centers, relation):
+        """Retain clearance for motor dispatch on over-rim routes."""
+        clearance = centers.rim_clearance(relation, observation)
+        if clearance is None or not active.poses or active.frame_id != "world":
+            return None
+        rim = _bounds(_geometry(observation, self.container).get("bounds_world_m"))
+        start = np.asarray(active.start_pose["position"])
+        count = len(active.poses)
+        if active.plan.staged_path:
+            count = 0
+            for task in active.plan.subtasks:
+                if task.gripper_target == "open":
+                    break
+                if task.end_pose_index is not None:
+                    count = task.end_pose_index + 1
+        for pose in active.poses[:count]:
+            basis = np.asarray(pose["position_basis"])[:, pose["position_mask"]]
+            end = start + basis @ (basis.T @ (pose["position"] - start))
+            # Side-entry paths remain governed by the existing surface checks.
+            if max(start[2], end[2]) >= clearance["rim_z_m"]:
+                self.crossing_clearance, self.crossing_bounds = clearance, rim
+                return
+            start = end
+        return None
+
+    def _rim_issue(self, start, end, *, measured=False):
+        if self.crossing_clearance is None or np.linalg.norm(end[:2] - start[:2]) <= MOTION_EPSILON_M:
+            return None
+        reach = self.crossing_clearance["payload_reach_below_tcp_m"]
+        offsets = np.array([[-reach, -reach], [reach, reach]])
+        if not _approaches_footprint(start, end, offsets, self.crossing_bounds, allow_extraction=True):
+            return None
+        allowance = MIN_ARRIVAL_POSITION_TOLERANCE_M if measured else 0.
+        if min(start[2], end[2]) + allowance < self.crossing_clearance["minimum_crossing_tcp_z_m"]:
+            return {"reason": "insufficient_over_rim_height", "payload_id": self.payload,
+                    **self.crossing_clearance, "guidance": "Lift vertically to crossing height before translating."}
+        return None
 
     def record_top_entry(self, observation, hint):
         """Anchor the fitted descent to the measured drawer and the current grasp."""
@@ -1298,7 +1485,7 @@ class ContainerPlacementGuard:
             distance = float(np.linalg.norm(current[1] - before[1]))
             rotation = None
             # An attached region is a visible patch, not a separate rigid part. Its
-            # optical-flow fit can turn as the payload occludes it; track rotation on the parent.
+            # surface fit can turn as the payload occludes it; track rotation on the parent.
             use_rotation = name != self.region or not self.region_fixed_to_container
             if use_rotation and before[2] is not None and current[2] is not None:
                 rotation = float(Rotation.from_matrix(current[2] @ before[2].T).magnitude())
@@ -1366,6 +1553,17 @@ class ContainerPlacementGuard:
         delta = np.asarray(motion.target) - start_tcp
         lateral = np.linalg.norm(delta[:2]) > MOTION_EPSILON_M
         lowering = delta[2] < -MOTION_EPSILON_M
+        if issue is None and lateral and self.crossing_clearance is not None:
+            measured_tcp = fact(observation, "robot.tcp_position")
+            bottom = fact(observation, self.payload + ".visible_min_z_m")
+            if measured_tcp is not None and bottom is not None:
+                clearance = self.crossing_clearance
+                measured_reach = measured_tcp[2] - bottom
+                if measured_reach > clearance["payload_reach_below_tcp_m"]:
+                    clearance["minimum_crossing_tcp_z_m"] += measured_reach - clearance["payload_reach_below_tcp_m"]
+                    clearance["payload_reach_below_tcp_m"] = measured_reach
+            if measured_tcp is not None:
+                issue = self._rim_issue(np.asarray(measured_tcp), np.asarray(motion.target), measured=True)
         if issue is None and carry and (lateral or lowering or release):
             require_opening = not in_flight and (lowering or (release and not self.checked_descent))
             descent = delta if lowering and not lateral and task.mode == "translate" else None

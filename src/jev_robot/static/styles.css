@@ -184,3 +184,43 @@
 .camera-toolbar{flex-wrap:wrap;gap:8px 12px}.camera-toolbar .text-link{margin-left:auto}.waypoint-original{display:inline-block;margin-top:2px}
 @media(max-width:1180px){.waypoint-timing-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.waypoint-request{grid-template-columns:minmax(0,1fr) 85px 42px}.waypoint-request>span:nth-child(2){grid-column:1 / -1;grid-row:2}.waypoint-record>summary{grid-template-columns:72px minmax(0,1fr) minmax(80px,140px) max-content 14px;gap:8px}}
 @media(max-width:600px){.waypoint-record>summary{grid-template-columns:72px minmax(0,1fr) 14px;gap:5px 8px}.waypoint-record-command{grid-row:2;grid-column:1 / 4}.waypoint-record-status-group{grid-column:2;grid-row:1}.waypoint-record-status{text-align:right}.waypoint-record-chevron{grid-column:3;grid-row:1 / 3;align-self:center}.waypoint-timing-facts dd{font-size:14px}.waypoint-request{grid-template-columns:minmax(0,1fr) 74px 38px;gap:5px 8px}}
+
+/* Next-run decision settings stay independent of the selected historical run. */
+#decision-fields{margin-top:16px;border-block:1px solid var(--line);padding:12px 0 10px;min-width:0}
+.decision-heading,.decision-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.decision-heading{justify-content:space-between;margin-bottom:6px}
+.decision-heading label{margin:0}
+#decision-badge{font-size:11px;line-height:20px;padding:0 8px;color:#12644e;background:#e6f4ed;border-radius:10px}
+#decision-badge[data-state="cloud"]{background:#fff1de;color:#8b501a}
+#decision-badge[data-state="loading"]{background:#e6eef8;color:#2b5285}
+#decision-model{max-width:100%;text-overflow:ellipsis}
+.decision-tools button{min-height:28px;padding:4px 9px;font-size:12px;line-height:1.45}
+.decision-tools .text-link{background:none;border:0;color:var(--green);margin-left:auto;padding-right:0;text-decoration:underline;text-underline-offset:3px}
+#decision-status,#decision-rate{margin:6px 0;line-height:1.55;overflow-wrap:anywhere}
+#decision-rate{white-space:pre-line;font-size:11px;font-variant-numeric:tabular-nums;margin-bottom:0}
+#state-source{text-align:right;overflow-wrap:anywhere}
+#price-context{background:#eff6f3;border-radius:5px;padding:7px 10px;color:#22533f}
+#decision-comparison{max-width:990px;max-height:92dvh;overflow:auto}
+#comparison-title{margin:0}
+.comparison-scroll{overflow:auto;border:1px solid var(--line);border-radius:6px}
+.comparison-scroll table{width:100%;border-collapse:collapse;text-align:left;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.comparison-scroll thead{background:#edf3f1;color:#35554a}
+.comparison-scroll :is(th,td){padding:9px;border-bottom:1px solid var(--line);text-align:left}
+.comparison-scroll small{display:block;font-size:11px;color:var(--muted);font-weight:400}
+.comparison-scroll td[data-pass=true]{color:var(--green);font-weight:600}
+.comparison-scroll td[data-pass=false]{color:#8f4922}
+.comparison-scroll button,#comparison-close{font-size:12px;padding:5px 11px}
+#comparison-guide{font-weight:550;color:#175744}
+.decision-tools .text-link+.text-link{margin-left:0;padding-left:1px}
+@media(max-width:760px){
+  #decision-comparison{padding:14px}
+  .comparison-scroll{overflow:visible;border:0}
+  .comparison-scroll table,.comparison-scroll tbody{display:block}
+  .comparison-scroll thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .comparison-scroll tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:center;margin-bottom:12px;padding:9px 6px;border:1px solid var(--line);border-radius:6px}
+  .comparison-scroll :is(td,th){padding:4px 6px;white-space:normal;border:0;grid-column:span 2}
+  .comparison-scroll th[scope=row]{grid-column:1/5;font-size:13px}
+  .comparison-scroll td:last-child{grid-area:1/5/2/7;justify-self:end}
+  .comparison-scroll td:nth-child(2),.comparison-scroll td:nth-child(3){grid-column:span 3;margin-bottom:3px}
+  .comparison-scroll td:not(:last-child)::before{display:block;content:attr(data-label);font-size:11px;color:var(--muted);font-weight:400}
+}

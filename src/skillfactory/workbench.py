@@ -15,7 +15,7 @@ from cap_policy.runtime.service import RunService
 from cap_policy.verification.verification_service import VerificationService
 
 DEFAULT_DATA_DIR = PROJECT_ROOT / '.artifacts/runtime/workbench'
-DATASET_LABELS = {'libero': 'LIBERO', 'robolab': 'RoboLab'}
+DATASET_LABELS = {'libero': 'LIBERO', 'robolab': 'RoboLab', 'robodojo': 'RoboDojo'}
 
 
 def native_worker(config, run_dir, event_queue, stop_event, *, options):
@@ -84,6 +84,7 @@ class WorkbenchRunService:
         self.observations = ObservationSettings()
         roots = {'libero': PROJECT_ROOT / 'runs/libero',
                  'robolab': PROJECT_ROOT / 'runs/robolab',
+                 'robodojo': PROJECT_ROOT / 'runs/robodojo',
                  'isaac': PROJECT_ROOT / '.artifacts/runtime/isaac'}
         try:
             for dataset, plugin in self.plugins.items():

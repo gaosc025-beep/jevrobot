@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "models": [
+    {
+      "slug": "deepseek-flash",
+      "display_name": "DeepSeek Flash",
+      "default_reasoning_level": "low",
+      "supported_reasoning_levels": [
+        {"effort": "none", "display_name": "关闭思考"},
+        {"effort": "low"},
+        {"effort": "high"},
+        {"effort": "max"}
+      ],
+      "reasoning_adapter": "responses",
+      "input_modalities": ["text", "image"]
+    },
+    {
+      "slug": "deepseek-v4-pro",
+      "display_name": "DeepSeek V4 Pro",
+      "default_reasoning_level": "low",
+      "supported_reasoning_levels": [
+        {"effort": "none", "display_name": "关闭思考"},
+        {"effort": "low"},
+        {"effort": "high"},
+        {"effort": "max"}
+      ],
+      "reasoning_adapter": "responses",
+      "input_modalities": ["text"]
+    }
+  ]
+}

@@ -20,7 +20,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "AppleAndYogurtInBowlTask",
@@ -37,7 +39,9 @@
       ],
       "attributes": [
         "affordance"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "BagelsOnPlateTask",
@@ -54,7 +58,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "BananaInBowlTask",
@@ -71,7 +77,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "BananaOnPlateTask",
@@ -86,7 +94,9 @@
       "success_terms": [
         "success"
       ],
-      "attributes": []
+      "attributes": [],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "BananaThenRubiksCubeTask",
@@ -103,7 +113,9 @@
       ],
       "attributes": [
         "conjunction"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "BananasInBinOneMoreTask",
@@ -121,7 +133,9 @@
       "attributes": [
         "semantics",
         "counting"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "BananasInBinThreeTotalTask",
@@ -139,7 +153,9 @@
       "attributes": [
         "semantics",
         "counting"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "BananasInCrateTask",
@@ -156,7 +172,9 @@
       ],
       "attributes": [
         "counting"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "BananasOutOfBinTask",
@@ -174,7 +192,9 @@
       "attributes": [
         "semantics",
         "spatial"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "BBQSauceInBinTask",
@@ -192,7 +212,9 @@
       "attributes": [
         "color",
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "LargerObjectRaisinBoxInBinTask",
@@ -209,7 +231,9 @@
       ],
       "attributes": [
         "size"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "BlackItemsInBinTask",
@@ -227,7 +251,9 @@
       "attributes": [
         "color",
         "sorting"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 7
     },
     {
       "task_class": "BlockStackingOrderAgnosticTask",
@@ -244,7 +270,9 @@
       ],
       "attributes": [
         "stacking"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 5
     },
     {
       "task_class": "BlockStackingSpecifiedOrderTask",
@@ -262,7 +290,9 @@
       "attributes": [
         "stacking",
         "color"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 5
     },
     {
       "task_class": "BlocksInBinTask",
@@ -279,7 +309,9 @@
       ],
       "attributes": [
         "sorting"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 6
     },
     {
       "task_class": "PlasticBottlesInSquarePailTask",
@@ -298,7 +330,9 @@
         "semantics",
         "sorting",
         "size"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 5
     },
     {
       "task_class": "BowlInBinTask",
@@ -313,7 +347,9 @@
       "success_terms": [
         "success"
       ],
-      "attributes": []
+      "attributes": [],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "BowlStackingLeftOnRightTask",
@@ -330,7 +366,9 @@
       ],
       "attributes": [
         "spatial"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "BowlStackingRightOnLeftTask",
@@ -347,7 +385,9 @@
       ],
       "attributes": [
         "spatial"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "ButterAboveRaisinTask",
@@ -364,7 +404,9 @@
       ],
       "attributes": [
         "spatial"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "CannedFoodInBinTask",
@@ -381,7 +423,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "ClampInRightBinTask",
@@ -399,7 +443,9 @@
       "attributes": [
         "semantics",
         "spatial"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "CleanUpToysTask",
@@ -417,7 +463,9 @@
       "attributes": [
         "sorting",
         "semantics"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 11
     },
     {
       "task_class": "BigPumpkinInBinTask",
@@ -434,7 +482,9 @@
       ],
       "attributes": [
         "size"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "ClearOrganicObjectsTask",
@@ -451,7 +501,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 11
     },
     {
       "task_class": "ClutterPlasticTask",
@@ -468,7 +520,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "ClutterPumpkinTask",
@@ -485,7 +539,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "SmallPumpkinInBinTask",
@@ -502,7 +558,9 @@
       ],
       "attributes": [
         "size"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "CoffeePotInBinTask",
@@ -519,7 +577,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "CondimentsInBinTask",
@@ -537,7 +597,9 @@
       "attributes": [
         "semantics",
         "sorting"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 6
     },
     {
       "task_class": "CookingClearPlateTask",
@@ -555,7 +617,9 @@
       "attributes": [
         "color",
         "sorting"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "PickOrangeObjectTask",
@@ -572,7 +636,9 @@
       ],
       "attributes": [
         "color"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "CookingPickPastaToolTask",
@@ -591,7 +657,9 @@
         "spatial",
         "vague",
         "color"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "CubesAndBlocksInBinTask",
@@ -609,7 +677,9 @@
       "attributes": [
         "sorting",
         "conjunction"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 9
     },
     {
       "task_class": "DishesInBinTask",
@@ -627,7 +697,9 @@
       "attributes": [
         "vague",
         "semantics"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "ElectronicsInBinTask",
@@ -645,7 +717,9 @@
       "attributes": [
         "semantics",
         "sorting"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 6
     },
     {
       "task_class": "FoodPackingByColorTask",
@@ -664,7 +738,9 @@
         "spatial",
         "sorting",
         "color"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "FoodPacking1BoxesTask",
@@ -681,7 +757,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "FoodPacking1CansTask",
@@ -698,7 +776,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "FoodPacking2BoxesTask",
@@ -715,7 +795,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "FoodPacking2CansTask",
@@ -732,7 +814,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "FoodPacking3BoxesTask",
@@ -749,7 +833,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "FoodPacking3CansTask",
@@ -766,7 +852,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "FruitsGreenLimesOnPlateTask",
@@ -783,7 +871,9 @@
       ],
       "attributes": [
         "color"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "FruitsMovingTask",
@@ -800,7 +890,9 @@
       ],
       "attributes": [
         "color"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "FruitsMovingOrangeOrLimeTask",
@@ -817,7 +909,9 @@
       ],
       "attributes": [
         "conjunction"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "FruitsOnionTask",
@@ -834,7 +928,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "FruitsOnionToPlateTask",
@@ -852,7 +948,9 @@
       "attributes": [
         "semantics",
         "vague"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "FruitsOrangesOnPlateTask",
@@ -871,7 +969,9 @@
         "counting",
         "vague",
         "semantics"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "FruitsOnPlateTask",
@@ -889,7 +989,9 @@
       "attributes": [
         "semantics",
         "vague"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 7
     },
     {
       "task_class": "FruitsOnPlate3Task",
@@ -908,7 +1010,9 @@
         "semantics",
         "vague",
         "counting"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 5
     },
     {
       "task_class": "GrabABagelTask",
@@ -927,7 +1031,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "GrabAFruitTask",
@@ -947,7 +1053,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "GreenSpoonsInPotTask",
@@ -965,7 +1073,9 @@
       "attributes": [
         "reorientation",
         "color"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 6
     },
     {
       "task_class": "JugsOnShelfTask",
@@ -982,7 +1092,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "KeyboardOutOfBinTask",
@@ -999,7 +1111,9 @@
       ],
       "attributes": [
         "spatial"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "ToyInBinTask",
@@ -1016,7 +1130,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "MarkerInMugTask",
@@ -1033,7 +1149,9 @@
       ],
       "attributes": [
         "affordance"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "MouseOnKeyboardTask",
@@ -1050,7 +1168,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "MoveBananaToBagelPlateTask",
@@ -1067,7 +1187,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "MustardAboveRaisinTask",
@@ -1084,7 +1206,9 @@
       ],
       "attributes": [
         "spatial"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "MustardInLeftBinTask",
@@ -1101,7 +1225,9 @@
       ],
       "attributes": [
         "spatial"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "MustardInRightBinTask",
@@ -1118,7 +1244,9 @@
       ],
       "attributes": [
         "spatial"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "NonHammerToolsInRightBinTask",
@@ -1137,7 +1265,9 @@
         "semantics",
         "spatial",
         "sorting"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "OneBottleInSquarePailTask",
@@ -1154,7 +1284,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "OneBottleOnShelfTask",
@@ -1171,7 +1303,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "PhoneOrRemoteInBinTask",
@@ -1188,7 +1322,9 @@
       ],
       "attributes": [
         "conjunction"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "PickDrillTask",
@@ -1205,7 +1341,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "PickGlassesTask",
@@ -1222,7 +1360,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "PickUpBluePitcherTask",
@@ -1240,7 +1380,9 @@
       "attributes": [
         "color",
         "affordance"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "PickUpGreenObjectTask",
@@ -1257,7 +1399,9 @@
       ],
       "attributes": [
         "color"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "PinkSpoonInPotTask",
@@ -1275,7 +1419,9 @@
       "attributes": [
         "color",
         "affordance"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "PutBowlOnShelfTopTask",
@@ -1292,7 +1438,9 @@
       ],
       "attributes": [
         "spatial"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "PutMugsOnShelfTask",
@@ -1311,7 +1459,9 @@
         "affordance",
         "spatial",
         "counting"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "PutTwoMugsOnShelfTask",
@@ -1330,7 +1480,9 @@
         "affordance",
         "spatial",
         "counting"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "RecycleCartonTask",
@@ -1348,7 +1500,9 @@
       "attributes": [
         "semantics",
         "vague"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "RecycleCartonsOnBoxTask",
@@ -1365,7 +1519,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "RecycleCartonsVerticalCrateTask",
@@ -1383,7 +1539,9 @@
       "attributes": [
         "semantics",
         "spatial"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "RedDishesInBinTask",
@@ -1401,7 +1559,9 @@
       "attributes": [
         "color",
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "RedItemsInBinTask",
@@ -1419,7 +1579,9 @@
       "attributes": [
         "color",
         "sorting"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "ReorientAllMugsTask",
@@ -1436,7 +1598,9 @@
       ],
       "attributes": [
         "reorientation"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 6
     },
     {
       "task_class": "ReorientJugTask",
@@ -1455,7 +1619,9 @@
         "semantics",
         "reorientation",
         "affordance"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "ReorientRedMugTask",
@@ -1473,7 +1639,9 @@
       "attributes": [
         "reorientation",
         "color"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "ReorientWhiteMugsTask",
@@ -1491,7 +1659,9 @@
       "attributes": [
         "reorientation",
         "color"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "RubiksCubeAndBananaTask",
@@ -1508,7 +1678,9 @@
       ],
       "attributes": [
         "conjunction"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "RubiksCubeBehindBowlTask",
@@ -1525,7 +1697,9 @@
       ],
       "attributes": [
         "spatial"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "RubiksCubeInFrontOfBowlTask",
@@ -1542,7 +1716,9 @@
       ],
       "attributes": [
         "spatial"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "RubiksCubeLeftOfBowlTask",
@@ -1559,7 +1735,9 @@
       ],
       "attributes": [
         "spatial"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "RubiksCubeOrBananaTask",
@@ -1576,7 +1754,9 @@
       ],
       "attributes": [
         "conjunction"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "RubiksCubeRightOfBowlTask",
@@ -1593,7 +1773,9 @@
       ],
       "attributes": [
         "spatial"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "Stack3RubiksCubeTask",
@@ -1610,7 +1792,9 @@
       ],
       "attributes": [
         "stacking"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "RubiksCubeTask",
@@ -1625,7 +1809,9 @@
       "success_terms": [
         "success"
       ],
-      "attributes": []
+      "attributes": [],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "RubiksCubeThenBananaTask",
@@ -1642,7 +1828,9 @@
       ],
       "attributes": [
         "conjunction"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "RubiksCubesInBinTask",
@@ -1659,7 +1847,9 @@
       ],
       "attributes": [
         "sorting"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 5
     },
     {
       "task_class": "SauceBottlesCrateTask",
@@ -1677,7 +1867,9 @@
       "attributes": [
         "color",
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "SmallerObjectButterInBinTask",
@@ -1694,7 +1886,9 @@
       ],
       "attributes": [
         "size"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "SmartphoneInBinTask",
@@ -1711,7 +1905,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "SpoonInMugTask",
@@ -1729,7 +1925,9 @@
       "attributes": [
         "affordance",
         "spatial"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "SpoonsInPotTask",
@@ -1748,7 +1946,9 @@
         "reorientation",
         "semantics",
         "affordance"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 6
     },
     {
       "task_class": "StackWhiteMugsTask",
@@ -1766,7 +1966,9 @@
       "attributes": [
         "stacking",
         "color"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "StackYellowOnRedTask",
@@ -1783,7 +1985,9 @@
       ],
       "attributes": [
         "stacking"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "TakeMeasuringSpoonOutTask",
@@ -1800,7 +2004,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "TakeMugsOffOfShelfTask",
@@ -1818,7 +2024,9 @@
       "attributes": [
         "semantics",
         "affordance"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "TakeSpatulaOffShelfTask",
@@ -1836,7 +2044,9 @@
       "attributes": [
         "affordance",
         "spatial"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "ThrowAwayAppleTask",
@@ -1853,7 +2063,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "ThrowAwaySnacksTask",
@@ -1870,7 +2082,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "ToolOrganizationBothTask",
@@ -1888,7 +2102,9 @@
       "attributes": [
         "semantics",
         "spatial"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "HammersInLeftBinTask",
@@ -1907,7 +2123,9 @@
         "semantics",
         "spatial",
         "color"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "ToolOrganizationTask",
@@ -1926,7 +2144,9 @@
         "semantics",
         "spatial",
         "color"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 3
     },
     {
       "task_class": "ToolsPickingAllHammersTask",
@@ -1944,7 +2164,9 @@
       "attributes": [
         "semantics",
         "spatial"
-      ]
+      ],
+      "difficulty_label": "complex",
+      "difficulty_score": 5
     },
     {
       "task_class": "ToolsPickingDrillTask",
@@ -1962,7 +2184,9 @@
       "attributes": [
         "spatial",
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "ToolsPickingHammerTask",
@@ -1981,7 +2205,9 @@
         "semantics",
         "spatial",
         "color"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "UnstackRubiksCubeTask",
@@ -1998,7 +2224,9 @@
       ],
       "attributes": [
         "stacking"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "UtensilsInMugTask",
@@ -2016,7 +2244,9 @@
       "attributes": [
         "semantics",
         "affordance"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "WhiteMugInCenterOfTableTask",
@@ -2034,7 +2264,9 @@
       "attributes": [
         "color",
         "spatial"
-      ]
+      ],
+      "difficulty_label": "moderate",
+      "difficulty_score": 4
     },
     {
       "task_class": "WhiteMugsInBinTask",
@@ -2051,7 +2283,9 @@
       ],
       "attributes": [
         "color"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "WoodSpatulaToBowlTask",
@@ -2068,7 +2302,9 @@
       ],
       "attributes": [
         "semantics"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     },
     {
       "task_class": "YellowAndWhiteObjectsInBinTask",
@@ -2086,7 +2322,9 @@
       "attributes": [
         "color",
         "conjunction"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 2
     },
     {
       "task_class": "YogurtInBowlTask",
@@ -2104,7 +2342,9 @@
       "attributes": [
         "color",
         "size"
-      ]
+      ],
+      "difficulty_label": "simple",
+      "difficulty_score": 1
     }
   ]
 }
