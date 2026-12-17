@@ -2,6 +2,8 @@
 
 <p align="center"><a href="README.md" lang="en"><kbd>English</kbd></a> · <strong>简体中文</strong></p>
 
+<p align="center"><a href="#更新日志">更新日志</a> · <a href="#看机器人完成任务">任务演示</a> · <a href="#实验结果">实验结果</a> · <a href="#快速开始">快速开始</a></p>
+
 ![论文框架总图。以转动炉灶旋钮为例，展示物体感知、关键位姿规划、Jev 闭环执行和技能积累。](src/jev_robot/static/project-media/framework.jpg)
 
 <p align="center"><img src="src/jev_robot/static/project-media/sparse-poses-zh.svg" width="520" alt="VLM 只需生成稀疏位姿，机器人即可完成任务。"></p>
@@ -9,8 +11,8 @@
 <table align="center" width="85%">
   <tr><th width="33%">WP6 · 执行前</th><th width="33%">WP6 · 执行后</th><th width="34%">WP6 动作片段</th></tr>
   <tr>
-    <td align="center" width="33%"><img src="imgsource/4360ef98_wp6_before.png" width="100%" alt="WP6 执行前，微波炉门、机身、黄色马克杯及航点分割标注"></td>
-    <td align="center" width="33%"><img src="imgsource/4360ef98_wp6_after.png" width="100%" alt="WP6 执行后，微波炉门、机身、黄色马克杯及航点分割标注"></td>
+    <td align="center" width="33%"><img src="src/jev_robot/static/project-media/microwave-wp6-before.png" width="100%" alt="WP6 执行前，微波炉门、机身、黄色马克杯及航点分割标注"></td>
+    <td align="center" width="33%"><img src="src/jev_robot/static/project-media/microwave-wp6-after.png" width="100%" alt="WP6 执行后，微波炉门、机身、黄色马克杯及航点分割标注"></td>
     <td align="center" width="34%"><img src="src/jev_robot/static/project-media/microwave-wp6.gif" width="100%" alt="从完整轨迹视频截取的 WP6 动作片段"></td>
   </tr>
 </table>
@@ -18,6 +20,14 @@
 JevRobot 的 VLM 直接输出**稀疏过程点和目标位姿**。**Jev** 根据反馈决定并执行每一步动作。
 
 **无需针对任务训练，LIBERO-PRO 总成功率达 92%。** 在 LIBERO-Long 上，同一模型直接控制时成功率为 38%，配合 Jev 达到 100%，平均推理费用从 1.87 美元降至 0.65 美元。
+
+## 更新日志
+
+- **2026-12-17** · 支持按任务切换 [GPT 与 DeepSeek](docs/local-setup.md#模型与正式运行)。
+- **2026-12-16** · [自进化 Agent](docs/waypoint-experience.md) 自动总结成败经验，跨任务验证新策略。
+- **2026-12-08** · 新增[纯 VLM 直控和 Codex 工具控制](docs/local-setup.md#执行方式与数据)。
+- **2026-12-02** · 接入 [RoboDojo](config/isaac/ROBODOJO.md) 双臂评测，覆盖 54 个任务变体。
+- **2026-11-30** · 接入 [RoboLab](config/isaac/ROBOLAB.md) 的 120 项操作任务。
 
 ## 看机器人完成任务
 
@@ -55,6 +65,8 @@ JevRobot 的 VLM 直接输出**稀疏过程点和目标位姿**。**Jev** 根据
 
 JevRobot 把大模型用在选目标和重规划上，把每一步纠偏交给 Jev。执行中验证过的经验还能跨任务复用。例如，把碗放入抽屉和把书插入后槽，都要先越过边缘、对准开口，再下放。
 
+[自进化 Agent](docs/waypoint-experience.md) 会复盘航点反馈。例如，[扶正倒扣的杯子](docs/waypoint-pickup-clearance.md)时，如果手腕转到关节限位，它可以建议先把杯子侧放，再换抓杯口。
+
 ## 实验结果
 
 **P1 和 P2 条件下的 LIBERO-PRO 成功率（%），在各任务集内取平均。**
@@ -89,3 +101,16 @@ JevRobot 把大模型用在选目标和重规划上，把每一步纠偏交给 J
 | :--- | :--- | ---: | ---: |
 | 基础模型 | 关闭 | 80.0 | 基准 |
 | **完整模型** | **开启** | **100.0** | **+20.0** |
+
+## 快速开始
+
+在装有 Python 3.11 和 Git 的 Linux 上，从仓库根目录运行以下命令。预览 LIBERO 场景需要支持 EGL 离屏渲染。
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -e '.[sim,benchmark]'
+.venv/bin/python scripts/setup_libero.py
+.venv/bin/jev-robot
+```
+
+打开[工作台](http://127.0.0.1:8096/)，选择一个 LIBERO 任务，点击**预览场景**即可查看仿真环境，无需 API 密钥。正式运行前，请选择 VLM 并按[本地运行指南](docs/local-setup.md)配置模型和 SAM3.1。[RoboLab](config/isaac/ROBOLAB.md) 和 [RoboDojo](config/isaac/ROBODOJO.md) 各自使用独立的 Isaac Sim 环境。

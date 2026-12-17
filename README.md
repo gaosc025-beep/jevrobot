@@ -2,6 +2,8 @@
 
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md" lang="zh-CN"><kbd>简体中文</kbd></a></p>
 
+<p align="center"><a href="#updates">Updates</a> · <a href="#the-robot-in-action">Demos</a> · <a href="#results">Results</a> · <a href="#quick-start">Quick start</a></p>
+
 ![Framework overview. A stove-knob task illustrates object perception, waypoint planning, closed-loop control with Jev, and skill accumulation.](src/jev_robot/static/project-media/framework.jpg)
 
 <p align="center"><img src="src/jev_robot/static/project-media/sparse-poses.svg" width="520" alt="The robot can complete the task with only sparse poses from the VLM."></p>
@@ -9,8 +11,8 @@
 <table align="center" width="85%">
   <tr><th width="33%">WP6 · Before</th><th width="33%">WP6 · After</th><th width="34%">WP6 action segment</th></tr>
   <tr>
-    <td align="center" width="33%"><img src="imgsource/4360ef98_wp6_before.png" width="100%" alt="WP6 before execution with microwave door, body, yellow mug, and waypoints segmented"></td>
-    <td align="center" width="33%"><img src="imgsource/4360ef98_wp6_after.png" width="100%" alt="WP6 after execution with microwave door, body, yellow mug, and waypoints segmented"></td>
+    <td align="center" width="33%"><img src="src/jev_robot/static/project-media/microwave-wp6-before.png" width="100%" alt="WP6 before execution with microwave door, body, yellow mug, and waypoints segmented"></td>
+    <td align="center" width="33%"><img src="src/jev_robot/static/project-media/microwave-wp6-after.png" width="100%" alt="WP6 after execution with microwave door, body, yellow mug, and waypoints segmented"></td>
     <td align="center" width="34%"><img src="src/jev_robot/static/project-media/microwave-wp6.gif" width="100%" alt="WP6 motion segment from the full trajectory video"></td>
   </tr>
 </table>
@@ -18,6 +20,14 @@
 In JevRobot, the VLM directly outputs **sparse intermediate waypoints and a target pose**. **Jev** selects and executes individual robot actions in a closed loop.
 
 **JevRobot achieves 92% success on LIBERO-PRO without task-specific training.** On LIBERO-Long, pairing the same planner with Jev raises success from 38% to 100% and cuts average inference cost from $1.87 to $0.65 per task.
+
+## Updates
+
+- **2026-12-17** · Choose [GPT or DeepSeek](docs/local-setup.md#模型与正式运行) per run.
+- **2026-12-16** · The [self-improving agent](docs/waypoint-experience.md) reviews past runs and tests new strategies on held-out tasks.
+- **2026-12-08** · Added [direct VLM control and Codex tools](docs/local-setup.md#执行方式与数据).
+- **2026-12-02** · Added [RoboDojo](config/isaac/ROBODOJO.md) bimanual evaluation across 54 task variants.
+- **2026-11-30** · Added 120 [RoboLab](config/isaac/ROBOLAB.md) manipulation tasks.
 
 ## The robot in action
 
@@ -55,6 +65,8 @@ Each loop shows a complete run at 2× speed. The two frames beside it show one w
 
 JevRobot calls the large model to set or revise a goal. Jev makes the corrections between waypoints. A skill verified in one task can guide another. Placing a bowl in a drawer and inserting a book into a caddy both require clearing the rim and aligning with the opening before lowering the object.
 
+The [self-improving agent](docs/waypoint-experience.md) reviews waypoint feedback. If the wrist reaches its limit while [turning a mug upright](docs/waypoint-pickup-clearance.md), the agent can suggest setting the mug on its side and grasping it again by the rim.
+
 ## Results
 
 **LIBERO-PRO success (%) under P1 and P2, averaged within each suite.**
@@ -89,3 +101,16 @@ JevRobot calls the large model to set or revise a goal. Jev makes the correction
 | :--- | :--- | ---: | ---: |
 | Base model | Off | 80.0 | Baseline |
 | **Full model** | **On** | **100.0** | **+20.0** |
+
+## Quick start
+
+On Linux with Python 3.11 and Git, run these commands from the repository root. LIBERO scene previews require EGL for offscreen rendering.
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -e '.[sim,benchmark]'
+.venv/bin/python scripts/setup_libero.py
+.venv/bin/jev-robot
+```
+
+Open [the workbench](http://127.0.0.1:8096/), select a LIBERO task and click **预览场景** to preview the scene without API keys. For a model run, choose your VLM and review the [model and SAM3.1 setup](docs/local-setup.md) (Chinese). [RoboLab](config/isaac/ROBOLAB.md) and [RoboDojo](config/isaac/ROBODOJO.md) use separate Isaac Sim environments.
