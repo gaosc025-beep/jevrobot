@@ -23,10 +23,8 @@ JevRobot 的 VLM 直接输出**稀疏过程点和目标位姿**。**Jev** 根据
 
 ## 更新日志
 
-- **2026-12-17** · 支持按任务切换 [GPT 与 DeepSeek](docs/local-setup.md#模型与正式运行)。
 - **2026-12-16** · [自进化 Agent](docs/waypoint-experience.md) 自动总结成败经验，跨任务验证新策略。
 - **2026-12-15** · 支持用开源模型 [D3 Ultra](https://huggingface.co/vllm-sr/d3-ultra-NVFP4) 替代云端 Jev，在本地决策。
-- **2026-12-08** · 新增[纯 VLM 直控和 Codex 工具控制](docs/local-setup.md#执行方式与数据)。
 - **2026-12-02** · 接入 [RoboDojo](config/isaac/ROBODOJO.md) 双臂评测，覆盖 54 个任务变体。
 - **2026-11-30** · 接入 [RoboLab](config/isaac/ROBOLAB.md) 的 120 项操作任务。
 

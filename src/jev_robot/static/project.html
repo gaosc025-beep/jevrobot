@@ -20,10 +20,8 @@ h2{scroll-margin-top:62px}li+li{margin-top:.4rem}pre{padding:1rem;background:#f6
 <p><strong>JevRobot achieves 92% success on LIBERO-PRO without task-specific training.</strong> On LIBERO-Long, pairing the same planner with Jev raises success from 38% to 100% and cuts average inference cost from $1.87 to $0.65 per task.</p>
 <h2 id="updates">Updates</h2>
 <ul>
-<li><strong>2026-12-17</strong> · Choose <a href="https://github.com/gaosc025-beep/jevrobot/blob/main/docs/local-setup.md#%E6%A8%A1%E5%9E%8B%E4%B8%8E%E6%AD%A3%E5%BC%8F%E8%BF%90%E8%A1%8C">GPT or DeepSeek</a> per run.</li>
 <li><strong>2026-12-16</strong> · The <a href="https://github.com/gaosc025-beep/jevrobot/blob/main/docs/waypoint-experience.md">self-improving agent</a> reviews past runs and tests new strategies on held-out tasks.</li>
 <li><strong>2026-12-15</strong> · Open-source <a href="https://huggingface.co/vllm-sr/d3-ultra-NVFP4">D3 Ultra</a> can now replace cloud Jev for local action selection.</li>
-<li><strong>2026-12-08</strong> · Added <a href="https://github.com/gaosc025-beep/jevrobot/blob/main/docs/local-setup.md#%E6%89%A7%E8%A1%8C%E6%96%B9%E5%BC%8F%E4%B8%8E%E6%95%B0%E6%8D%AE">direct VLM control and Codex tools</a>.</li>
 <li><strong>2026-12-02</strong> · Added <a href="https://github.com/gaosc025-beep/jevrobot/blob/main/config/isaac/ROBODOJO.md">RoboDojo</a> bimanual evaluation across 54 task variants.</li>
 <li><strong>2026-11-30</strong> · Added 120 <a href="https://github.com/gaosc025-beep/jevrobot/blob/main/config/isaac/ROBOLAB.md">RoboLab</a> manipulation tasks.</li>
 </ul>
@@ -290,10 +288,8 @@ h2{scroll-margin-top:62px}li+li{margin-top:.4rem}pre{padding:1rem;background:#f6
 <p><strong>无需针对任务训练，LIBERO-PRO 总成功率达 92%。</strong> 在 LIBERO-Long 上，同一模型直接控制时成功率为 38%，配合 Jev 达到 100%，平均推理费用从 1.87 美元降至 0.65 美元。</p>
 <h2 id="更新日志">更新日志</h2>
 <ul>
-<li><strong>2026-12-17</strong> · 支持按任务切换 <a href="https://github.com/gaosc025-beep/jevrobot/blob/main/docs/local-setup.md#%E6%A8%A1%E5%9E%8B%E4%B8%8E%E6%AD%A3%E5%BC%8F%E8%BF%90%E8%A1%8C">GPT 与 DeepSeek</a>。</li>
 <li><strong>2026-12-16</strong> · <a href="https://github.com/gaosc025-beep/jevrobot/blob/main/docs/waypoint-experience.md">自进化 Agent</a> 自动总结成败经验，跨任务验证新策略。</li>
 <li><strong>2026-12-15</strong> · 支持用开源模型 <a href="https://huggingface.co/vllm-sr/d3-ultra-NVFP4">D3 Ultra</a> 替代云端 Jev，在本地决策。</li>
-<li><strong>2026-12-08</strong> · 新增<a href="https://github.com/gaosc025-beep/jevrobot/blob/main/docs/local-setup.md#%E6%89%A7%E8%A1%8C%E6%96%B9%E5%BC%8F%E4%B8%8E%E6%95%B0%E6%8D%AE">纯 VLM 直控和 Codex 工具控制</a>。</li>
 <li><strong>2026-12-02</strong> · 接入 <a href="https://github.com/gaosc025-beep/jevrobot/blob/main/config/isaac/ROBODOJO.md">RoboDojo</a> 双臂评测，覆盖 54 个任务变体。</li>
 <li><strong>2026-11-30</strong> · 接入 <a href="https://github.com/gaosc025-beep/jevrobot/blob/main/config/isaac/ROBOLAB.md">RoboLab</a> 的 120 项操作任务。</li>
 </ul>
